@@ -207,14 +207,18 @@ public class LoginController {
                     DbConfigStore.save(host, port, db, dbUser, dbPass);
                     DatabaseConnection.applyServerConfig(host, port, db, dbUser, dbPass);
                     view.setError(null);
-                    dialog.setResult(ButtonType.CANCEL);
-                    dialog.close();
-                    showInfo("Đã lưu cấu hình tại:\n" + DbConfigStore.getConfigPath());
+
+                    dialog.setResult(ButtonType.OK);
+                    dialog.hide();
+
+                    String msg = "Đã lưu cấu hình tại:\n" + DbConfigStore.getConfigPath();
+                    Platform.runLater(() -> showInfo(msg));
                 } catch (IOException ex) {
                     view.setError("Không thể ghi file cấu hình: " + ex.getMessage());
                 } catch (RuntimeException ex) {
                     view.setError("Lỗi cấu hình máy chủ: " + ex.getMessage());
                 }
+
 
             });
             testTask.setOnFailed(ev -> {

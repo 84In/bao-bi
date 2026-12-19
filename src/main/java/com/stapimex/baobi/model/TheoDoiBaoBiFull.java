@@ -2,6 +2,7 @@ package com.stapimex.baobi.model;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 public class TheoDoiBaoBiFull {
 
@@ -174,4 +175,68 @@ public class TheoDoiBaoBiFull {
 
     public BigDecimal getTonKhoTong() { return tonKhoTong; }
     public void setTonKhoTong(BigDecimal tonKhoTong) { this.tonKhoTong = tonKhoTong; }
+}
+
+class ViewXuatHopDong {
+    private Long idChuyen;
+    private String soPhieu;
+    private Long idNhatKyNguon;
+    private Long idNhatKyDich;
+    private Long idDonHangNguon;
+    private String hopDongNguon;
+    private String tenHangNguon;
+    private String quiCachNguon;
+    private String sizeNguon;
+    private Long idDonHangDich;
+    private String hopDongDich;
+    private String tenHangDich;
+    private String quiCachDich;
+    private String sizeDich;
+    private Long idVatTu;
+    private String maVatTu;
+    private BigDecimal soLuongChuyen;
+    private String nguoiThucHien;
+    private String ghiChu;
+    private LocalDateTime thoiGianChuyen;
+
+    public Long getIdChuyen() { return idChuyen; }
+    public void setIdChuyen(Long idChuyen) { this.idChuyen = idChuyen; }
+    public String getSoPhieu() { return soPhieu; }
+    public void setSoPhieu(String soPhieu) { this.soPhieu = soPhieu; }
+    public Long getIdNhatKyNguon() { return idNhatKyNguon; }
+    public void setIdNhatKyNguon(Long idNhatKyNguon) { this.idNhatKyNguon = idNhatKyNguon; }
+    public Long getIdNhatKyDich() { return idNhatKyDich; }
+    public void setIdNhatKyDich(Long idNhatKyDich) { this.idNhatKyDich = idNhatKyDich; }
+    public Long getIdDonHangNguon() { return idDonHangNguon; }
+    public void setIdDonHangNguon(Long idDonHangNguon) { this.idDonHangNguon = idDonHangNguon; }
+    public String getHopDongNguon() { return hopDongNguon; }
+    public void setHopDongNguon(String hopDongNguon) { this.hopDongNguon = hopDongNguon; }
+    public String getTenHangNguon() { return tenHangNguon; }
+    public void setTenHangNguon(String tenHangNguon) { this.tenHangNguon = tenHangNguon; }
+    public String getQuiCachNguon() { return quiCachNguon; }
+    public void setQuiCachNguon(String quiCachNguon) { this.quiCachNguon = quiCachNguon; }
+    public String getSizeNguon() { return sizeNguon; }
+    public void setSizeNguon(String sizeNguon) { this.sizeNguon = sizeNguon; }
+    public Long getIdDonHangDich() { return idDonHangDich; }
+    public void setIdDonHangDich(Long idDonHangDich) { this.idDonHangDich = idDonHangDich; }
+    public String getHopDongDich() { return hopDongDich; }
+    public void setHopDongDich(String hopDongDich) { this.hopDongDich = hopDongDich; }
+    public String getTenHangDich() { return tenHangDich; }
+    public void setTenHangDich(String tenHangDich) { this.tenHangDich = tenHangDich; }
+    public String getQuiCachDich() { return quiCachDich; }
+    public void setQuiCachDich(String quiCachDich) { this.quiCachDich = quiCachDich; }
+    public String getSizeDich() { return sizeDich; }
+    public void setSizeDich(String sizeDich) { this.sizeDich = sizeDich; }
+    public Long getIdVatTu() { return idVatTu; }
+    public void setIdVatTu(Long idVatTu) { this.idVatTu = idVatTu; }
+    public String getMaVatTu() { return maVatTu; }
+    public void setMaVatTu(String maVatTu) { this.maVatTu = maVatTu; }
+    public BigDecimal getSoLuongChuyen() { return soLuongChuyen; }
+    public void setSoLuongChuyen(BigDecimal soLuongChuyen) { this.soLuongChuyen = soLuongChuyen; }
+    public String getNguoiThucHien() { return nguoiThucHien; }
+    public void setNguoiThucHien(String nguoiThucHien) { this.nguoiThucHien = nguoiThucHien; }
+    public String getGhiChu() { return ghiChu; }
+    public void setGhiChu(String ghiChu) { this.ghiChu = ghiChu; }
+    public LocalDateTime getThoiGianChuyen() { return thoiGianChuyen; }
+    public void setThoiGianChuyen(LocalDateTime thoiGianChuyen) { this.thoiGianChuyen = thoiGianChuyen; }
 }

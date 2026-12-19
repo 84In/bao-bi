@@ -3,10 +3,13 @@ package com.stapimex.baobi.controller;
 import com.stapimex.baobi.dao.TheoDoiBaoBiFullDao;
 import com.stapimex.baobi.model.TheoDoiBaoBiFull;
 import com.stapimex.baobi.service.BaoBiFormulaService;
+import com.stapimex.baobi.view.TheoDoiBaoBiEditDialog;
 import com.stapimex.baobi.view.TheoDoiBaoBiFullView;
+import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.TableRow;
 import javafx.stage.FileChooser;
 
 import java.io.BufferedWriter;
@@ -49,6 +52,35 @@ public class TheoDoiBaoBiFullController {
             loadData(true);
         });
         view.getBtnExportCsv().setOnAction(e -> exportCsv());
+        view.getTable().setRowFactory(tv -> {
+            TableRow<TheoDoiBaoBiFull> row = new TableRow<>();
+            row.setOnMouseClicked(e -> {
+                if (e.getClickCount() == 2 && !row.isEmpty()) {
+                    int rowIndex = row.getIndex();
+                    TheoDoiBaoBiFull selected = row.getItem();
+
+                    TheoDoiBaoBiEditDialog dialog = new TheoDoiBaoBiEditDialog(selected);
+                    dialog.initOwner(view.getScene().getWindow());
+                    dialog.showAndWait().ifPresent(updated -> {
+                        // 1. Lưu xuống MariaDB (chỉ 1 bản ghi)
+                        // dao.updateRow(updated);
+
+                        // 2. Nếu DB có trigger/view tính lại cột công thức thì đọc lại ĐÚNG 1 dòng này
+                        // TheoDoiBaoBiFull freshRow = dao.findOne(updated.getId()); // nếu không có thì dùng updated
+
+                        // 3. Thay đúng index trong ObservableList -> chỉ repaint 1 dòng, giữ nguyên scroll/selection
+                        ObservableList<TheoDoiBaoBiFull> items = view.getItems();
+                        if (rowIndex >= 0 && rowIndex < items.size()) {
+                            items.set(rowIndex, updated);
+                            view.getTable().getSelectionModel().select(rowIndex);
+                        }
+                    });
+                }
+            });
+            return row;
+        });
+
+
     }
 
     private void loadFilters() {

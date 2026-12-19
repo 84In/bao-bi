@@ -129,7 +129,7 @@ public class MainShellView extends BorderPane {
 
         addSectionLabel("NGHIỆP VỤ BAO BÌ");
         addNavItem(Route.HOP_DONG, "📄", "Hợp đồng / Đơn hàng");
-        addNavItem(Route.THEO_DOI_FULL, "📊", "Theo dõi 34 cột");
+        addNavItem(Route.THEO_DOI_FULL, "📊", "Theo dõi kế hoạch bao bì");
         addNavItem(Route.DOI_CHIEU, "⚖", "Đối chiếu & Khóa ca");
 
         addSectionLabel("DANH MỤC & ĐỊNH MỨC");

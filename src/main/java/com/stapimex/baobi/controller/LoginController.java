@@ -10,6 +10,7 @@ import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
 import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
@@ -50,11 +51,14 @@ public class LoginController {
     }
 
     private void handleLogin(LoginView.LoginCredentials creds) {
-        if (creds.username().isEmpty()) {
+        String username = creds.username() == null ? "" : creds.username().trim();
+        String password = creds.password() == null ? "" : creds.password();
+
+        if (username.isEmpty()) {
             view.setError("Vui lòng nhập tên tài khoản hoặc mã nhân viên.");
             return;
         }
-        if (creds.password().isEmpty()) {
+        if (password.isEmpty()) {
             view.setError("Vui lòng nhập mật khẩu.");
             return;
         }
@@ -72,12 +76,12 @@ public class LoginController {
                 }
 
                 if (!nguoiDungDao.existsNguoiDungTable()) {
-                    return AuthResult.okFallback(creds.username());
+                    return AuthResult.okFallback(username);
                 }
 
-                Optional<NguoiDung> found = nguoiDungDao.findByLoginOrMaNv(creds.username());
+                Optional<NguoiDung> found = nguoiDungDao.findByLoginOrMaNv(username);
                 if (found.isEmpty()) {
-                    nguoiDungDao.logAuditLogin(creds.username(), "", "FAILED", "Không tìm thấy tài khoản");
+                    nguoiDungDao.logAuditLogin(username, "", "FAILED", "Không tìm thấy tài khoản");
                     return AuthResult.fail("Tài khoản hoặc mã nhân viên không tồn tại.");
                 }
 
@@ -88,7 +92,7 @@ public class LoginController {
                     return AuthResult.fail("Tài khoản đang bị tạm khóa.");
                 }
 
-                String inputHash = NguoiDungDao.sha256(creds.password());
+                String inputHash = NguoiDungDao.sha256(password);
                 if (user.getMatKhauHash() == null || !inputHash.equalsIgnoreCase(user.getMatKhauHash())) {
                     nguoiDungDao.logAuditLogin(user.getTenDangNhap(), user.getMaNhanVien(),
                             "FAILED", "Sai mật khẩu");
@@ -98,8 +102,9 @@ public class LoginController {
                 Map<String, UserSession.Permission> perms =
                         nguoiDungDao.findPermissionsByVaiTro(user.getIdVaiTro());
 
+                int userId = user.getIdNguoiDung() == null ? 0 : user.getIdNguoiDung();
                 UserSession.set(
-                        user.getIdNguoiDung() == null ? 0 : user.getIdNguoiDung(),
+                        userId,
                         user.getMaNhanVien(),
                         user.getHoTen(),
                         user.getTenDangNhap(),
@@ -108,7 +113,9 @@ public class LoginController {
                         perms
                 );
 
-                nguoiDungDao.updateLastLogin(user.getIdNguoiDung());
+                if (user.getIdNguoiDung() != null) {
+                    nguoiDungDao.updateLastLogin(user.getIdNguoiDung());
+                }
                 nguoiDungDao.logAuditLogin(user.getTenDangNhap(), user.getMaNhanVien(),
                         "SUCCESS", "Đăng nhập thành công (" + user.getDisplayLabel() + ")");
 
@@ -124,7 +131,9 @@ public class LoginController {
                 return;
             }
 
-            String rememberKey = res.user() != null ? res.user().getTenDangNhap() : creds.username();
+            String rememberKey = (res.user() != null && res.user().getTenDangNhap() != null)
+                    ? res.user().getTenDangNhap()
+                    : username;
             prefs.put(PREF_KEY_USER, rememberKey);
             System.setProperty("stapimex.user", UserSession.displayLabel());
 
@@ -172,32 +181,53 @@ public class LoginController {
         dialog.getDialogPane().setContent(grid);
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
 
-        dialog.showAndWait().ifPresent(res -> {
-            if (res == ButtonType.OK) {
-                String host = txtHost.getText().trim();
-                String port = txtPort.getText().trim();
-                String db = txtDb.getText().trim();
-                String dbUser = txtUser.getText().trim();
-                String dbPass = pfPass.getText();
+        Button okBtn = (Button) dialog.getDialogPane().lookupButton(ButtonType.OK);
+        okBtn.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            event.consume();
+            String host = txtHost.getText().trim();
+            String port = txtPort.getText().trim();
+            String db = txtDb.getText().trim();
+            String dbUser = txtUser.getText().trim();
+            String dbPass = pfPass.getText();
+
+            okBtn.setDisable(true);
+            Task<Boolean> testTask = new Task<>() {
+                @Override
+                protected Boolean call() throws Exception {
+                    return DatabaseConnection.testConnection(host, port, db, dbUser, dbPass);
+                }
+            };
+            testTask.setOnSucceeded(ev -> {
+                okBtn.setDisable(false);
+                if (!Boolean.TRUE.equals(testTask.getValue())) {
+                    view.setError("Không kiểm tra được kết nối tới CSDL " + db);
+                    return;
+                }
                 try {
-                    boolean ok = DatabaseConnection.testConnection(host, port, db, dbUser, dbPass);
-                    if (!ok) {
-                        view.setError("Không kiểm tra được kết nối tới CSDL " + db);
-                        return;
-                    }
                     DbConfigStore.save(host, port, db, dbUser, dbPass);
-                    System.setProperty("db.user", dbUser);
-                    System.setProperty("db.password", dbPass);
                     DatabaseConnection.applyServerConfig(host, port, db, dbUser, dbPass);
                     view.setError(null);
+                    dialog.setResult(ButtonType.CANCEL);
+                    dialog.close();
                     showInfo("Đã lưu cấu hình tại:\n" + DbConfigStore.getConfigPath());
-                } catch (SQLException ex) {
-                    view.setError("Lỗi cấu hình máy chủ: " + ex.getMessage());
                 } catch (IOException ex) {
                     view.setError("Không thể ghi file cấu hình: " + ex.getMessage());
+                } catch (RuntimeException ex) {
+                    view.setError("Lỗi cấu hình máy chủ: " + ex.getMessage());
                 }
-            }
+
+            });
+            testTask.setOnFailed(ev -> {
+                okBtn.setDisable(false);
+                Throwable ex = testTask.getException();
+                view.setError("Lỗi cấu hình máy chủ: " + (ex != null ? ex.getMessage() : "Không xác định"));
+            });
+            Thread t = new Thread(testTask, "baobi-db-test");
+            t.setDaemon(true);
+            t.start();
         });
+
+        dialog.showAndWait();
     }
 
     private void showInfo(String message) {

@@ -7,6 +7,7 @@ module com.stapimex.baobi {
     requires atlantafx.base;
     requires org.checkerframework.checker.qual;
     requires java.prefs;
+    requires java.net.http;
 
     opens com.stapimex.baobi to javafx.fxml;
 //    opens com.stapimex.baobi.controller to javafx.fxml;

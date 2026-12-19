@@ -1,12 +1,14 @@
 package com.stapimex.baobi.view;
 
 import com.stapimex.baobi.model.TheoDoiBaoBiFull;
+import javafx.application.Platform;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -14,27 +16,56 @@ import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 
 import java.math.BigDecimal;
-import java.sql.Date;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
+import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Function;
 
 public class TheoDoiBaoBiFullView extends VBox {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DecimalFormat NUM_FMT = new DecimalFormat("#,##0.##");
+
+    // Bảng màu header giống ảnh Excel
+    private static final String HDR_BLUE   = "#d9effc";
+    private static final String HDR_YELLOW = "#ffff00";
+    private static final String HDR_GREEN  = "#92d050";
+    private static final String HDR_MINT   = "#e2efda";
+    private static final String HDR_WHITE  = "#ffffff";
+
+    private static final String TXT_DARK = "#0f172a";
+    private static final String TXT_RED  = "#dc2626";
+
+    private static final String TABLE_CSS = Base64.getEncoder().encodeToString((
+            ".table-view .column-header-background {" +
+                    "    -fx-background-color: #f1f5f9;" +
+                    "    -fx-border-color: transparent transparent #64748b transparent;" +
+                    "    -fx-border-width: 0 0 1 0;" +
+                    "}" +
+                    ".table-view .column-header, .table-view .filler {" +
+                    "    -fx-padding: 0;" +
+                    "    -fx-size: 56;" +
+                    "    -fx-border-color: #64748b;" +
+                    "    -fx-border-width: 0 0.5 0.5 0;" +
+                    "}" +
+                    ".table-view .column-header > .label {" +
+                    "    -fx-padding: 0;" +
+                    "}" +
+                    ".table-view .show-hide-columns-button {" +
+                    "    -fx-background-color: #e2e8f0;" +
+                    "}"
+    ).getBytes(StandardCharsets.UTF_8));
 
     private final TextField txtKeyword = new TextField();
     private final ComboBox<String> cbKhachHang = new ComboBox<>();
@@ -47,11 +78,11 @@ public class TheoDoiBaoBiFullView extends VBox {
 
     private final TableView<TheoDoiBaoBiFull> table = new TableView<>();
     private final ObservableList<TheoDoiBaoBiFull> items = FXCollections.observableArrayList();
+    private TableColumn<TheoDoiBaoBiFull, BigDecimal> colTlsx;
 
     public TheoDoiBaoBiFullView() {
         setSpacing(12);
         setPadding(new Insets(4));
-
         getChildren().addAll(buildFilterBar(), buildTableContainer());
     }
 
@@ -74,7 +105,6 @@ public class TheoDoiBaoBiFullView extends VBox {
         btnSearch.setStyle("-fx-background-color: #0284c7; -fx-text-fill: #ffffff; -fx-font-weight: bold; -fx-cursor: hand;");
         btnRefresh.setStyle("-fx-cursor: hand;");
         btnExportCsv.setStyle("-fx-cursor: hand;");
-
         lblSummary.setStyle("-fx-font-weight: bold; -fx-text-fill: #334155;");
 
         Region spacer = new Region();
@@ -99,54 +129,78 @@ public class TheoDoiBaoBiFullView extends VBox {
     private VBox buildTableContainer() {
         table.setItems(items);
         table.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
-        table.setPlaceholder(new Label("Chưa có dữ liệu theo dõi 36 cột."));
+        table.setFixedCellSize(28);
+        table.setPlaceholder(new Label("Chưa có dữ liệu theo dõi."));
+        table.setStyle("-fx-border-color: #64748b; -fx-border-width: 1;");
+        table.getStylesheets().add("data:text/css;base64," + TABLE_CSS);
+
+        TableColumn<TheoDoiBaoBiFull, ?> groupDot1 = buildDotGroup("Đợt 1",
+                textCol("NGÀY", 95, TheoDoiBaoBiFull::getDot1Ngay, HDR_BLUE, TXT_DARK),
+                numCol("SỐ LƯỢNG", 95, TheoDoiBaoBiFull::getDot1SoLuong, HDR_BLUE, TXT_DARK));
+
+        TableColumn<TheoDoiBaoBiFull, ?> groupDot2 = buildDotGroup("Đợt 2",
+                textCol("NGÀY", 95, TheoDoiBaoBiFull::getDot2Ngay, HDR_BLUE, TXT_DARK),
+                numCol("SỐ LƯỢNG", 95, TheoDoiBaoBiFull::getDot2SoLuong, HDR_BLUE, TXT_DARK));
+
+        TableColumn<TheoDoiBaoBiFull, ?> groupDot3 = buildDotGroup("Đợt 3",
+                textCol("NGÀY", 95, TheoDoiBaoBiFull::getDot3Ngay, HDR_BLUE, TXT_DARK),
+                numCol("SỐ LƯỢNG", 95, TheoDoiBaoBiFull::getDot3SoLuong, HDR_BLUE, TXT_DARK));
+
+        TableColumn<TheoDoiBaoBiFull, ?> groupNgayHd = new TableColumn<>();
+        groupNgayHd.setStyle("-fx-background-color: " + HDR_BLUE + ";");
+        Label grpNgayHdr = headerLabel("NGÀY CÓ BAO BÌ THEO THÔNG TIN HỢP ĐỒNG\n(13)", HDR_BLUE, TXT_DARK, 570, 32);
+        grpNgayHdr.prefWidthProperty().bind(
+                groupDot1.widthProperty().add(groupDot2.widthProperty()).add(groupDot3.widthProperty())
+        );
+        groupNgayHd.setGraphic(grpNgayHdr);
+        groupNgayHd.getColumns().addAll(List.of(groupDot1, groupDot2, groupDot3));
+
+        colTlsx = numCol("TLSX\n(ẩn)", 100, TheoDoiBaoBiFull::getTlsx, HDR_BLUE, TXT_DARK);
+        colTlsx.setVisible(false);
 
         table.getColumns().addAll(
-                textCol("1. Tên hàng", 180, TheoDoiBaoBiFull::getTenHang),
-                textCol("2. Hiệu bao bì", 140, TheoDoiBaoBiFull::getHieuBaoBi),
-                textCol("3. Khách hàng", 140, TheoDoiBaoBiFull::getKhachHang),
-                textCol("4. Hợp đồng", 130, TheoDoiBaoBiFull::getHopDong),
-                textCol("5. Qui cách", 120, TheoDoiBaoBiFull::getQuiCach),
-                textCol("6. Size", 90, TheoDoiBaoBiFull::getSize),
-                numCol("7. Áp SX", 100, TheoDoiBaoBiFull::getApsx),
-                numCol("8. TL SX", 100, TheoDoiBaoBiFull::getTlsx),
-
-                textCol("9. Đợt 1 ngày", 110, TheoDoiBaoBiFull::getDot1Ngay),
-                numCol("9. Đợt 1 SL", 110, TheoDoiBaoBiFull::getDot1SoLuong),
-                textCol("9. Đợt 2 ngày", 110, TheoDoiBaoBiFull::getDot2Ngay),
-                numCol("9. Đợt 2 SL", 110, TheoDoiBaoBiFull::getDot2SoLuong),
-                textCol("9. Đợt 3 ngày", 110, TheoDoiBaoBiFull::getDot3Ngay),
-                numCol("9. Đợt 3 SL", 110, TheoDoiBaoBiFull::getDot3SoLuong),
-
-                numCol("10. Tồn ra kiểm", 115, TheoDoiBaoBiFull::getTonRaKiem),
-                numCol("11. Nhập", 100, TheoDoiBaoBiFull::getNhap),
-                numCol("12. Xuất", 100, TheoDoiBaoBiFull::getXuat),
-                numCol("13. SL chuyển ăn phủ", 140, TheoDoiBaoBiFull::getSlChuyenAnPhu),
-                numCol("14. Thùng báo gói thêm", 150, TheoDoiBaoBiFull::getSlThungCanBaoGoiThem),
-                numCol("15. Thùng cần nhận thêm", 150, TheoDoiBaoBiFull::getSlThungCanNhanThem),
-                textCol("16. Chứng nhận", 120, TheoDoiBaoBiFull::getChungNhan),
-                textCol("17. Thời gian HT", 130, TheoDoiBaoBiFull::getThoiGianHoanThanh),
-
-                textCol("18. Mã vật tư", 120, TheoDoiBaoBiFull::getMaVatTu),
-                textCol("19. Tên vật tư", 200, TheoDoiBaoBiFull::getTenVatTu),
-                textCol("20. ĐVT", 80, TheoDoiBaoBiFull::getDvt),
-                numCol("21. SL định mức", 120, TheoDoiBaoBiFull::getSoLuongTheoDinhMuc),
-                numCol("22. SL lãnh theo HĐ", 130, TheoDoiBaoBiFull::getSoLuongLanhTheoHd),
-                numCol("23. Tồn ngậm", 110, TheoDoiBaoBiFull::getTonNgam),
-                numCol("24. SL phân bổ mới", 130, TheoDoiBaoBiFull::getSlPhanBoMoi),
-                numCol("25. SL phân bổ", 115, TheoDoiBaoBiFull::getSlPhanBo),
-                numCol("26. LXH", 100, TheoDoiBaoBiFull::getLxh),
-                numCol("27. TBB", 100, TheoDoiBaoBiFull::getTbb),
-                numCol("28. KH phân bổ", 115, TheoDoiBaoBiFull::getKhPhanBo),
-                numCol("29. Tổng gợi ý lãnh BB", 150, TheoDoiBaoBiFull::getTongSlGoiYLanhBb),
-                numCol("30. SL cần lấy", 115, TheoDoiBaoBiFull::getSoLuongCanLay),
-                textCol("31. Loại phiếu", 110, TheoDoiBaoBiFull::getLoaiPhieu),
-                textCol("32. Chưa thay BB", 120, TheoDoiBaoBiFull::getChuaThayBaoBi),
-                textCol("33. Ghi chú", 180, TheoDoiBaoBiFull::getGhiChu),
-                textCol("34. Trạng thái", 120, TheoDoiBaoBiFull::getTrangThai),
-                numCol("35. Tồn kho VT", 120, TheoDoiBaoBiFull::getTonKhoVatTu),
-                numCol("36. Tồn kho tổng", 125, TheoDoiBaoBiFull::getTonKhoTong)
+                textCol("TÊN HÀNG\n(1)", 100, TheoDoiBaoBiFull::getTenHang, HDR_BLUE, TXT_DARK),
+                textCol("N.HIỆU BAO BÌ\n(2)", 130, TheoDoiBaoBiFull::getHieuBaoBi, HDR_BLUE, TXT_DARK),
+                textCol("MÃ VẬT TƯ\n(3)", 135, TheoDoiBaoBiFull::getMaVatTu, HDR_YELLOW, TXT_DARK),
+                textCol("TÊN VẬT TƯ\n(4)", 240, TheoDoiBaoBiFull::getTenVatTu, HDR_YELLOW, TXT_DARK),
+                textCol("ĐVT\n(5)", 55, TheoDoiBaoBiFull::getDvt, HDR_YELLOW, TXT_DARK),
+                numCol("SL ĐỊNH MỨC", 80, TheoDoiBaoBiFull::getSoLuongTheoDinhMuc, HDR_YELLOW, TXT_DARK),
+                textCol("KHÁCH HÀNG\n(6)", 130, TheoDoiBaoBiFull::getKhachHang, HDR_BLUE, TXT_DARK),
+                textCol("HỢP ĐỒNG\n(7)", 125, TheoDoiBaoBiFull::getHopDong, HDR_BLUE, TXT_DARK),
+                textCol("QUI CÁCH\n(8)", 115, TheoDoiBaoBiFull::getQuiCach, HDR_BLUE, TXT_DARK),
+                textCol("SIZE\n(9)", 90, TheoDoiBaoBiFull::getSize, HDR_BLUE, TXT_DARK),
+                numCol("APSX\n(10)", 95, TheoDoiBaoBiFull::getApsx, HDR_BLUE, TXT_DARK),
+                numCol("SỐ LƯỢNG\nLÃNH THEO HĐ\n(12)", 120, TheoDoiBaoBiFull::getSoLuongLanhTheoHd, HDR_YELLOW, TXT_DARK),
+                groupNgayHd,
+                numCol("TỒN/ RÀ\nKIỂM\n(14)", 105, TheoDoiBaoBiFull::getTonRaKiem, HDR_GREEN, TXT_RED),
+                numCol("NHẬP\n(15)", 95, TheoDoiBaoBiFull::getNhap, HDR_GREEN, TXT_RED),
+                numCol("XUẤT\n(16)", 95, TheoDoiBaoBiFull::getXuat, HDR_GREEN, TXT_RED),
+                numCol("SL Chuyển\nAn Phú\n(17)", 115, TheoDoiBaoBiFull::getSlChuyenAnPhu, HDR_WHITE, TXT_DARK),
+                numCol("SL cần bao\ngói thêm\n(18)=(12)-(16)", 135, TheoDoiBaoBiFull::getSlThungCanBaoGoiThem, HDR_YELLOW, TXT_RED),
+                numCol("SL cần nhận\nthêm\n(19)=(12)-(14)-(15)-(17)", 150, TheoDoiBaoBiFull::getSlThungCanNhanThem, HDR_WHITE, TXT_RED),
+                numCol("SL Tồn kho\nXNTL", 115, TheoDoiBaoBiFull::getTonKhoVatTu, HDR_BLUE, TXT_RED),
+                textCol("Chứng nhận\n(20)", 115, TheoDoiBaoBiFull::getChungNhan, HDR_WHITE, TXT_DARK),
+                textCol("THỜI GIAN HOÀN\nTHÀNH\n(21)", 130, TheoDoiBaoBiFull::getThoiGianHoanThanh, HDR_BLUE, TXT_DARK),
+                textCol("Chưa thay\nbao bì\n(22)", 105, TheoDoiBaoBiFull::getChuaThayBaoBi, HDR_WHITE, TXT_DARK),
+                numCol("TỒN\nNGẬM\n(23)", 95, TheoDoiBaoBiFull::getTonNgam, HDR_MINT, TXT_RED),
+                numCol("SL PHÂN BỔ\nMỚI\n(24)", 105, TheoDoiBaoBiFull::getSlPhanBoMoi, HDR_MINT, TXT_RED),
+                numCol("SL PHÂN BỔ\n(25)", 105, TheoDoiBaoBiFull::getSlPhanBo, HDR_MINT, TXT_RED),
+                numCol("LXH\n(26)", 85, TheoDoiBaoBiFull::getLxh, HDR_MINT, TXT_RED),
+                numCol("TBB\n(27)", 85, TheoDoiBaoBiFull::getTbb, HDR_MINT, TXT_RED),
+                numCol("KH\nPHÂN BỔ\n(28)", 95, TheoDoiBaoBiFull::getKhPhanBo, HDR_MINT, TXT_RED),
+                numCol("TỔNG SL GỢI Ý\nLÃNH BB\n(29)", 130, TheoDoiBaoBiFull::getTongSlGoiYLanhBb, HDR_YELLOW, TXT_RED),
+                numCol("SỐ LƯỢNG\nCẦN LẤY\n(30)", 105, TheoDoiBaoBiFull::getSoLuongCanLay, HDR_WHITE, TXT_DARK),
+                textCol("LOẠI\nPHIẾU\n(31)", 95, TheoDoiBaoBiFull::getLoaiPhieu, HDR_WHITE, TXT_DARK),
+                textCol("GHI CHÚ\n(32)", 220, TheoDoiBaoBiFull::getGhiChu, HDR_WHITE, TXT_DARK),
+                numCol("SL Tồn kho Tổng", 125, TheoDoiBaoBiFull::getTonKhoTong, HDR_BLUE, TXT_RED),
+                colTlsx
         );
+
+        table.skinProperty().addListener((obs, oldSkin, newSkin) -> {
+            if (newSkin != null) {
+                Platform.runLater(this::applyHeaderStyles);
+            }
+        });
 
         VBox box = new VBox(table);
         VBox.setVgrow(table, Priority.ALWAYS);
@@ -156,47 +210,172 @@ public class TheoDoiBaoBiFullView extends VBox {
         return box;
     }
 
-    private TableColumn<TheoDoiBaoBiFull, String> textCol(
-            String title, double width, Function<TheoDoiBaoBiFull, String> getter
+    private TableColumn<TheoDoiBaoBiFull, ?> buildDotGroup(
+            String title,
+            TableColumn<TheoDoiBaoBiFull, String> ngayCol,
+            TableColumn<TheoDoiBaoBiFull, BigDecimal> slCol
     ) {
-        TableColumn<TheoDoiBaoBiFull, String> col = new TableColumn<>(title);
-        col.setPrefWidth(width);
-        col.setCellValueFactory(c -> new SimpleStringProperty(getter.apply(c.getValue())));
-        return col;
+        TableColumn<TheoDoiBaoBiFull, ?> group = new TableColumn<>();
+        group.setStyle("-fx-background-color: " + HDR_BLUE + ";");
+        Label grpHdr = headerLabel(title, HDR_BLUE, TXT_DARK, 190, 28);
+        grpHdr.prefWidthProperty().bind(ngayCol.widthProperty().add(slCol.widthProperty()));
+        group.setGraphic(grpHdr);
+        group.getColumns().addAll(List.of(ngayCol, slCol));
+        return group;
     }
 
-    private TableColumn<TheoDoiBaoBiFull, LocalDate> dateCol(
-            String title, double width, Function<TheoDoiBaoBiFull, LocalDate> getter
+    private Label headerLabel(String text, String bgHex, String textHex, double width, double height) {
+        String cleanTitle = text.replace("\n", " ").replaceAll("\\s+", " ").trim();
+
+        Label lbl = new Label(text);
+        lbl.setWrapText(true);
+        lbl.setAlignment(Pos.CENTER);
+        lbl.setPrefWidth(width);
+        lbl.setMinHeight(height);
+        lbl.setPrefHeight(height);
+        lbl.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        lbl.setStyle("-fx-background-color: " + bgHex + ";"
+                + "-fx-text-fill: " + textHex + ";"
+                + "-fx-font-weight: bold;"
+                + "-fx-font-size: 11px;"
+                + "-fx-padding: 4 3 4 3;");
+
+        Tooltip tip = new Tooltip(cleanTitle);
+        tip.setWrapText(true);
+        tip.setMaxWidth(420);
+        tip.setShowDelay(Duration.millis(200));
+        tip.setShowDuration(Duration.seconds(15));
+        lbl.setTooltip(tip);
+        return lbl;
+    }
+
+    private void attachCellTooltip(TableCell<?, ?> cell, String text) {
+        if (text == null || text.isBlank()) {
+            cell.setTooltip(null);
+            return;
+        }
+        Tooltip tip = cell.getTooltip();
+        if (tip == null) {
+            tip = new Tooltip();
+            tip.setWrapText(true);
+            tip.setMaxWidth(480);
+            tip.setShowDelay(Duration.millis(200));
+            tip.setShowDuration(Duration.seconds(15));
+            cell.setTooltip(tip);
+        }
+        tip.setText(text);
+    }
+
+    private void applyHeaderStyles() {
+        for (Node n : table.lookupAll(".column-header")) {
+            Object userData = n.getProperties().get("hdrBg");
+            if (userData instanceof String bgHex) {
+                n.setStyle("-fx-background-color: " + bgHex + ";"
+                        + "-fx-border-color: #64748b;"
+                        + "-fx-border-width: 0 0.5 0.5 0;"
+                        + "-fx-padding: 0;");
+            }
+        }
+    }
+
+    private void bindColumnHeaderColor(TableColumn<?, ?> col, String headerBg) {
+        col.setStyle("-fx-background-color: " + headerBg + ";");
+        col.getProperties().put("hdrBg", headerBg);
+    }
+
+    private TableColumn<TheoDoiBaoBiFull, String> textCol(
+            String title, double width, Function<TheoDoiBaoBiFull, String> getter,
+            String headerBg, String headerText
     ) {
-        TableColumn<TheoDoiBaoBiFull, LocalDate> col = new TableColumn<>(title);
+        TableColumn<TheoDoiBaoBiFull, String> col = new TableColumn<>();
         col.setPrefWidth(width);
-        col.setCellValueFactory(c -> new SimpleObjectProperty<>(getter.apply(c.getValue())));
+        bindColumnHeaderColor(col, headerBg);
+        Label hdr = headerLabel(title, headerBg, headerText, width, 56);
+        hdr.prefWidthProperty().bind(col.widthProperty());
+        col.setGraphic(hdr);
+        col.setCellValueFactory(c -> new SimpleStringProperty(getter.apply(c.getValue())));
         col.setCellFactory(c -> new TableCell<>() {
             @Override
-            protected void updateItem(LocalDate item, boolean empty) {
+            protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
-                setText((empty || item == null) ? "" : DATE_FMT.format(item));
+                if (empty || item == null) {
+                    setText("");
+                    setStyle("");
+                    setTooltip(null);
+                } else {
+                    setText(item);
+                    setStyle("-fx-border-color: #cbd5e1; -fx-border-width: 0 0.5 0.5 0;");
+                    attachCellTooltip(this, item);
+                }
             }
         });
         return col;
     }
 
-
     private TableColumn<TheoDoiBaoBiFull, BigDecimal> numCol(
-            String title, double width, Function<TheoDoiBaoBiFull, BigDecimal> getter
+            String title, double width, Function<TheoDoiBaoBiFull, BigDecimal> getter,
+            String headerBg, String headerText
     ) {
-        TableColumn<TheoDoiBaoBiFull, BigDecimal> col = new TableColumn<>(title);
+        TableColumn<TheoDoiBaoBiFull, BigDecimal> col = new TableColumn<>();
         col.setPrefWidth(width);
+        bindColumnHeaderColor(col, headerBg);
+        Label hdr = headerLabel(title, headerBg, headerText, width, 56);
+        hdr.prefWidthProperty().bind(col.widthProperty());
+        col.setGraphic(hdr);
         col.setCellValueFactory(c -> new SimpleObjectProperty<>(getter.apply(c.getValue())));
         col.setCellFactory(c -> new TableCell<>() {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
-                setStyle(empty ? "" : "-fx-alignment: CENTER-RIGHT;");
-                setText((empty || item == null) ? "" : NUM_FMT.format(item));
+                if (empty || item == null) {
+                    setText("");
+                    setStyle("");
+                    setTooltip(null);
+                } else {
+                    String formatted = NUM_FMT.format(item);
+                    setText(formatted);
+                    setStyle("-fx-alignment: CENTER-RIGHT; -fx-border-color: #cbd5e1; -fx-border-width: 0 0.5 0.5 0;");
+                    attachCellTooltip(this, formatted + "  (raw: " + item.toPlainString() + ")");
+                }
             }
         });
         return col;
+    }
+
+    private TableColumn<TheoDoiBaoBiFull, LocalDate> dateCol(
+            String title, double width, Function<TheoDoiBaoBiFull, LocalDate> getter,
+            String headerBg, String headerText
+    ) {
+        TableColumn<TheoDoiBaoBiFull, LocalDate> col = new TableColumn<>();
+        col.setPrefWidth(width);
+        bindColumnHeaderColor(col, headerBg);
+        Label hdr = headerLabel(title, headerBg, headerText, width, 56);
+        hdr.prefWidthProperty().bind(col.widthProperty());
+        col.setGraphic(hdr);
+        col.setCellValueFactory(c -> new SimpleObjectProperty<>(getter.apply(c.getValue())));
+        col.setCellFactory(c -> new TableCell<>() {
+            @Override
+            protected void updateItem(LocalDate item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText("");
+                    setStyle("");
+                    setTooltip(null);
+                } else {
+                    String formatted = DATE_FMT.format(item);
+                    setText(formatted);
+                    setStyle("-fx-alignment: CENTER; -fx-border-color: #cbd5e1; -fx-border-width: 0 0.5 0.5 0;");
+                    attachCellTooltip(this, formatted);
+                }
+            }
+        });
+        return col;
+    }
+
+    public void setTlsxVisible(boolean visible) {
+        if (colTlsx != null) {
+            colTlsx.setVisible(visible);
+        }
     }
 
     public void setRows(List<TheoDoiBaoBiFull> rows) {
@@ -233,4 +412,9 @@ public class TheoDoiBaoBiFullView extends VBox {
     public Button getBtnRefresh() { return btnRefresh; }
     public Button getBtnExportCsv() { return btnExportCsv; }
     public ObservableList<TheoDoiBaoBiFull> getItems() { return items; }
+    public TableView<TheoDoiBaoBiFull> getTable() {
+        return table;
+    }
+
+
 }

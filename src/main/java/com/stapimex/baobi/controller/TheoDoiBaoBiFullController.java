@@ -1,13 +1,17 @@
 package com.stapimex.baobi.controller;
 
+import com.stapimex.baobi.config.DatabaseConnection;
 import com.stapimex.baobi.dao.TheoDoiBaoBiFullDao;
 import com.stapimex.baobi.model.TheoDoiBaoBiFull;
 import com.stapimex.baobi.service.BaoBiFormulaService;
+import com.stapimex.baobi.service.TheoDoiBaoBiSaveService;
 import com.stapimex.baobi.view.TheoDoiBaoBiEditDialog;
 import com.stapimex.baobi.view.TheoDoiBaoBiFullView;
+import com.stapimex.baobi.view.ui.Notification;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.TableRow;
 import javafx.stage.FileChooser;
@@ -18,21 +22,36 @@ import java.io.FileOutputStream;
 import java.io.OutputStreamWriter;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 public class TheoDoiBaoBiFullController {
 
     private final TheoDoiBaoBiFullView view;
     private final TheoDoiBaoBiFullDao dao;
+    private final TheoDoiBaoBiSaveService saveService;
+    private final Supplier<String> currentActorSupplier;
     private final ExecutorService executor;
     private final BaoBiFormulaService formulaService = new BaoBiFormulaService();
 
     public TheoDoiBaoBiFullController(TheoDoiBaoBiFullView view, TheoDoiBaoBiFullDao dao) {
+        this(view, dao, new TheoDoiBaoBiSaveService(), () -> System.getProperty("user.name"));
+    }
+
+    public TheoDoiBaoBiFullController(
+            TheoDoiBaoBiFullView view,
+            TheoDoiBaoBiFullDao dao,
+            TheoDoiBaoBiSaveService saveService,
+            Supplier<String> currentActorSupplier
+    ) {
         this.view = view;
         this.dao = dao;
+        this.saveService = saveService;
+        this.currentActorSupplier = currentActorSupplier != null ? currentActorSupplier : () -> "system";
         this.executor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "baobi-full-36-bg");
             t.setDaemon(true);
@@ -60,27 +79,166 @@ public class TheoDoiBaoBiFullController {
                     TheoDoiBaoBiFull selected = row.getItem();
 
                     TheoDoiBaoBiEditDialog dialog = new TheoDoiBaoBiEditDialog(selected);
-                    dialog.initOwner(view.getScene().getWindow());
-                    dialog.showAndWait().ifPresent(updated -> {
-                        // 1. Lưu xuống MariaDB (chỉ 1 bản ghi)
-                        // dao.updateRow(updated);
+                    if (view.getScene() != null && view.getScene().getWindow() != null) {
+                        dialog.initOwner(view.getScene().getWindow());
+                    }
 
-                        // 2. Nếu DB có trigger/view tính lại cột công thức thì đọc lại ĐÚNG 1 dòng này
-                        // TheoDoiBaoBiFull freshRow = dao.findOne(updated.getId()); // nếu không có thì dùng updated
-
-                        // 3. Thay đúng index trong ObservableList -> chỉ repaint 1 dòng, giữ nguyên scroll/selection
-                        ObservableList<TheoDoiBaoBiFull> items = view.getItems();
-                        if (rowIndex >= 0 && rowIndex < items.size()) {
-                            items.set(rowIndex, updated);
-                            view.getTable().getSelectionModel().select(rowIndex);
-                        }
+                    dialog.showAndWait().ifPresent(editResult -> {
+                        String actor = currentActorSupplier.get();
+                        submitSaveWithConflictCheck(
+                                rowIndex,
+                                editResult.baseSnapshot(),
+                                editResult.editedRow(),
+                                actor,
+                                false
+                        );
                     });
                 }
             });
             return row;
         });
+    }
 
+    private void submitSaveWithConflictCheck(
+            int rowIndex,
+            TheoDoiBaoBiFull base,
+            TheoDoiBaoBiFull mine,
+            String actor,
+            boolean forceOverride
+    ) {
+        view.setLoading(true);
+        Task<TheoDoiBaoBiSaveService.SaveOutcome> task = new Task<>() {
+            @Override
+            protected TheoDoiBaoBiSaveService.SaveOutcome call() throws Exception {
+                try (Connection conn = DatabaseConnection.getConnection()) {
+                    TheoDoiBaoBiSaveService.SaveOutcome outcome = forceOverride
+                            ? saveService.saveForceOverride(conn, mine, actor)
+                            : saveService.saveWithConflictCheck(conn, base, mine, actor);
+                    if (outcome.status() == TheoDoiBaoBiSaveService.SaveStatus.SAVED && outcome.dbRow() != null) {
+                        Map<String, BigDecimal> quyDoiMap = dao.findQuyDoiBocPeMap();
+                        formulaService.applyFormulas(List.of(outcome.dbRow()), quyDoiMap);
+                    }
+                    return outcome;
+                }
+            }
+        };
 
+        task.setOnSucceeded(e -> {
+            view.setLoading(false);
+            TheoDoiBaoBiSaveService.SaveOutcome outcome = task.getValue();
+            ObservableList<TheoDoiBaoBiFull> items = view.getItems();
+
+            switch (outcome.status()) {
+                case SAVED -> {
+                    TheoDoiBaoBiFull fresh = outcome.dbRow() != null ? outcome.dbRow() : mine;
+                    if (rowIndex >= 0 && rowIndex < items.size()) {
+                        items.set(rowIndex, fresh);
+                        view.getTable().refresh();
+                        view.getTable().getSelectionModel().select(rowIndex);
+                    }
+                    showInfoSafe("Đã lưu", "Cập nhật đầy đủ dòng theo dõi bao bì thành công.");
+                }
+                case CONFLICT -> handleConflict(rowIndex, mine, outcome, actor);
+                case NOT_FOUND -> {
+                    showErrorSafe("Không tìm thấy", "Dòng dữ liệu không còn trên CSDL. Đang tải lại bảng.");
+                    loadData(false);
+                }
+            }
+        });
+
+        task.setOnFailed(e -> {
+            view.setLoading(false);
+            Throwable ex = task.getException();
+            if (ex != null) {
+                ex.printStackTrace();
+            }
+            showErrorSafe(
+                    "Lỗi lưu CSDL",
+                    "Không lưu được thay đổi:\n" + (ex != null ? ex.getMessage() : "Lỗi không xác định")
+            );
+        });
+
+        executor.submit(task);
+    }
+
+    private void handleConflict(
+            int rowIndex,
+            TheoDoiBaoBiFull mine,
+            TheoDoiBaoBiSaveService.SaveOutcome outcome,
+            String actor
+    ) {
+        TheoDoiBaoBiFull dbRow = outcome.dbRow();
+        String lastEditor = dbRow != null
+                ? firstNonBlank(dbRow.getPbUpdatedBy(), dbRow.getClUpdatedBy(), "người dùng khác")
+                : "người dùng khác";
+
+        StringBuilder details = new StringBuilder();
+        details.append("Bản ghi đã được ").append(lastEditor).append(" cập nhật trước đó.\n\n");
+        for (TheoDoiBaoBiSaveService.FieldConflict c : outcome.conflicts()) {
+            details.append("• ").append(c.label())
+                    .append(" | Gốc: ").append(c.baseVal())
+                    .append(" | Của bạn: ").append(c.mineVal())
+                    .append(" | DB: ").append(c.dbVal())
+                    .append("\n");
+        }
+
+        ButtonType btnKeepDb = new ButtonType("Lấy bản DB (tải lại)", ButtonBar.ButtonData.LEFT);
+        ButtonType btnOverrideMine = new ButtonType("Sửa lại từ bản DB", ButtonBar.ButtonData.OK_DONE);
+        ButtonType btnForceOverride = new ButtonType("Ghi đè bản của tôi", ButtonBar.ButtonData.OTHER);
+        ButtonType btnClose = new ButtonType("Bỏ qua / Giữ bảng", ButtonBar.ButtonData.CANCEL_CLOSE);
+
+        Alert alert = new Alert(
+                Alert.AlertType.WARNING,
+                details.toString(),
+                btnKeepDb,
+                btnOverrideMine,
+                btnForceOverride,
+                btnClose
+        );
+        alert.setTitle("Xung đột dữ liệu khi lưu");
+        alert.setHeaderText("Phát hiện 2 người chỉnh sửa trùng dữ liệu hợp đồng");
+        if (view.getScene() != null && view.getScene().getWindow() != null) {
+            alert.initOwner(view.getScene().getWindow());
+        }
+
+        alert.showAndWait().ifPresent(choice -> {
+            if (choice == btnKeepDb) {
+                loadData(false);
+            } else if (choice == btnOverrideMine && dbRow != null) {
+                TheoDoiBaoBiEditDialog retryDialog = new TheoDoiBaoBiEditDialog(dbRow);
+                if (view.getScene() != null && view.getScene().getWindow() != null) {
+                    retryDialog.initOwner(view.getScene().getWindow());
+                }
+                retryDialog.showAndWait().ifPresent(retryResult ->
+                        submitSaveWithConflictCheck(
+                                rowIndex,
+                                retryResult.baseSnapshot(),
+                                retryResult.editedRow(),
+                                actor,
+                                false
+                        )
+                );
+            } else if (choice == btnForceOverride) {
+                TheoDoiBaoBiFull forceRow = TheoDoiBaoBiSaveService.copyRow(mine);
+                if (dbRow != null) {
+                    if (forceRow.getIdDonHang() <= 0) forceRow.setIdDonHang(dbRow.getIdDonHang());
+                    if (forceRow.getIdVatTu() <= 0) forceRow.setIdVatTu(dbRow.getIdVatTu());
+                    if (forceRow.getMaVatTu() == null || forceRow.getMaVatTu().isBlank()) {
+                        forceRow.setMaVatTu(dbRow.getMaVatTu());
+                    }
+                    if (forceRow.getHopDong() == null || forceRow.getHopDong().isBlank()) {
+                        forceRow.setHopDong(dbRow.getHopDong());
+                    }
+                }
+                submitSaveWithConflictCheck(rowIndex, null, forceRow, actor, true);
+            }
+        });
+    }
+
+    private String firstNonBlank(String a, String b, String fallback) {
+        if (a != null && !a.isBlank()) return a;
+        if (b != null && !b.isBlank()) return b;
+        return fallback;
     }
 
     private void loadFilters() {
@@ -93,6 +251,10 @@ public class TheoDoiBaoBiFullController {
         task.setOnSucceeded(e -> {
             FilterData d = task.getValue();
             view.setFilterOptions(d.khachHang(), d.trangThai());
+        });
+        task.setOnFailed(e -> {
+            Throwable ex = task.getException();
+            if (ex != null) ex.printStackTrace();
         });
         executor.submit(task);
     }
@@ -128,20 +290,28 @@ public class TheoDoiBaoBiFullController {
         task.setOnFailed(e -> {
             view.setLoading(false);
             Throwable ex = task.getException();
-            Alert err = new Alert(Alert.AlertType.ERROR,
-                    "Không tải được bảng 36 cột:\n" + (ex != null ? ex.getMessage() : "Lỗi không xác định"),
-                    ButtonType.OK);
-            err.setHeaderText("Lỗi truy vấn CSDL");
-            err.showAndWait();
+            if (ex != null) ex.printStackTrace();
+            showErrorSafe("Lỗi truy vấn CSDL", "Không tải được bảng 36 cột:\n" + (ex != null ? ex.getMessage() : "Lỗi không xác định"));
         });
 
         executor.submit(task);
     }
 
+    private void showInfoSafe(String title, String message) {
+        if (view.getScene() != null) {
+            Notification.showInfo(null, title, message, null);
+        }
+    }
+
+    private void showErrorSafe(String title, String message) {
+        if (view.getScene() != null) {
+            Notification.showError(null, title, message, null);
+        }
+    }
+
     private void exportCsv() {
         if (view.getItems().isEmpty()) {
-            Alert info = new Alert(Alert.AlertType.INFORMATION, "Không có dữ liệu để xuất.", ButtonType.OK);
-            info.showAndWait();
+            showInfoSafe("Thông báo", "Không có dữ liệu để xuất.");
             return;
         }
 
@@ -157,7 +327,6 @@ public class TheoDoiBaoBiFullController {
 
         try (BufferedWriter writer = new BufferedWriter(
                 new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
-            // BOM để Excel mở tiếng Việt UTF-8 không lỗi font
             writer.write('\uFEFF');
             writer.write(String.join(",",
                     "1_ten_hang", "2_hieu_bao_bi", "3_khach_hang", "4_hop_dong", "5_qui_cach", "6_size",
@@ -191,11 +360,10 @@ public class TheoDoiBaoBiFullController {
                 writer.newLine();
             }
 
-            Alert ok = new Alert(Alert.AlertType.INFORMATION, "Đã xuất CSV thành công:\n" + file.getAbsolutePath(), ButtonType.OK);
-            ok.showAndWait();
+            showInfoSafe("Thông báo", "Đã xuất CSV thành công:\n" + file.getAbsolutePath());
         } catch (Exception ex) {
-            Alert err = new Alert(Alert.AlertType.ERROR, "Lỗi xuất CSV:\n" + ex.getMessage(), ButtonType.OK);
-            err.showAndWait();
+            ex.printStackTrace();
+            showErrorSafe("Lỗi xuất CSV", "Lỗi xuất CSV:\n" + ex.getMessage());
         }
     }
 
@@ -208,7 +376,7 @@ public class TheoDoiBaoBiFullController {
     }
 
     public void shutdown() {
-        executor.shutdownNow();
+        executor.shutdown();
     }
 
     private record FilterData(List<String> khachHang, List<String> trangThai) {

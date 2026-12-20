@@ -73,6 +73,12 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
         return queryList(sql.toString(), this::mapRow, params.toArray());
     }
 
+    public Optional<TheoDoiBaoBiFull> findOneByKeys(long idDonHang, long idVatTu) {
+        String sql = "SELECT * FROM `" + viewName + "` WHERE `id_don_hang` = ? AND `id_vat_tu` = ? LIMIT 1";
+        List<TheoDoiBaoBiFull> rows = queryList(sql, this::mapRow, idDonHang, idVatTu);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
     public List<String> findDistinctKhachHang() {
         String sql = "SELECT DISTINCT `3_khach_hang` FROM `" + viewName
                 + "` WHERE `3_khach_hang` IS NOT NULL AND `3_khach_hang` <> '' ORDER BY `3_khach_hang`";
@@ -109,6 +115,15 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
         Set<String> cols = readColumnLabels(rs);
 
         TheoDoiBaoBiFull row = new TheoDoiBaoBiFull();
+
+        // Khóa & metadata phiên bản phục vụ lưu 5 ô và kiểm soát xung đột 3 chiều
+        row.setIdDonHang(getLong(rs, cols, "id_don_hang"));
+        row.setIdVatTu(getLong(rs, cols, "id_vat_tu"));
+        row.setPbVersion(getLong(rs, cols, "pb_version", 1L));
+        row.setPbUpdatedBy(emptyToNull(getString(rs, cols, "pb_updated_by")));
+        row.setClVersion(getLong(rs, cols, "cl_version", 0L));
+        row.setClUpdatedBy(emptyToNull(getString(rs, cols, "cl_updated_by")));
+
         row.setTenHang(getString(rs, cols, "1_ten_hang"));
         row.setHieuBaoBi(getString(rs, cols, "2_hieu_bao_bi"));
         row.setKhachHang(getString(rs, cols, "3_khach_hang"));
@@ -163,6 +178,32 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
             cols.add(meta.getColumnLabel(i));
         }
         return cols;
+    }
+
+    private long getLong(ResultSet rs, Set<String> cols, String label) throws SQLException {
+        return getLong(rs, cols, label, 0L);
+    }
+
+    private long getLong(ResultSet rs, Set<String> cols, String label, long defaultVal) throws SQLException {
+        if (!cols.contains(label)) {
+            return defaultVal;
+        }
+        Object val = rs.getObject(label);
+        if (val == null) {
+            return defaultVal;
+        }
+        if (val instanceof Number n) {
+            return n.longValue();
+        }
+        try {
+            return Long.parseLong(val.toString().trim());
+        } catch (NumberFormatException ex) {
+            return defaultVal;
+        }
+    }
+
+    private String emptyToNull(String s) {
+        return (s == null || s.isBlank()) ? null : s.trim();
     }
 
     private String getString(ResultSet rs, Set<String> cols, String label) throws SQLException {
@@ -228,6 +269,7 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
         }
         return LocalDate.parse(val.toString().substring(0, 10));
     }
+
     private static final java.time.format.DateTimeFormatter VN_DATE_FMT =
             java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -250,6 +292,7 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
         }
         return val.toString().trim();
     }
+
     public Map<String, BigDecimal> findQuyDoiBocPeMap() {
         String sql = "SELECT UPPER(TRIM(`ma_vat_tu`)) AS ma_vt, `he_so_quy_doi` "
                 + "FROM `danh_muc_quy_doi_boc_pe` WHERE `he_so_quy_doi` > 0";

@@ -3,10 +3,13 @@ package com.stapimex.baobi.controller;
 import com.stapimex.baobi.dao.AbstractDao;
 import com.stapimex.baobi.dao.DonHangDao;
 import com.stapimex.baobi.dao.TheoDoiBaoBiFullDao;
+import com.stapimex.baobi.helper.AppNavigator;
 import com.stapimex.baobi.view.DonHangView;
+import com.stapimex.baobi.view.LoginView;
 import com.stapimex.baobi.view.MainShellView;
 import com.stapimex.baobi.view.MainShellView.Route;
 import com.stapimex.baobi.view.TheoDoiBaoBiFullView;
+import com.stapimex.baobi.view.ui.Notification;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
@@ -17,6 +20,8 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.util.Duration;
 
 import java.time.LocalDateTime;
@@ -76,14 +81,23 @@ public class MainShellController {
                 btn.setOnAction(e -> navigate(route)));
 
         shellView.getBtnLogout().setOnAction(e -> {
-            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+            Window owner = shellView.getBtnLogout().getScene() != null
+                    ? shellView.getBtnLogout().getScene().getWindow()
+                    : null;
+
+            Notification.confirm(
+                    owner,
+                    "Xác nhận đăng xuất",
                     "Thoát khỏi hệ thống Quản lý Bao bì Tân Long?",
-                    ButtonType.OK, ButtonType.CANCEL);
-            confirm.setHeaderText("Xác nhận thoát");
-            if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
-                Platform.exit();
-            }
+                    Notification.DialogKind.WARNING
+            ).ifPresent(confirmed -> {
+                if (confirmed) {
+                    Stage mainStage = (owner instanceof Stage s) ? s : null;
+                    AppNavigator.openLogin(mainStage);
+                }
+            });
         });
+
     }
 
     private void bindQuickOpenEvents() {

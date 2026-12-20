@@ -6,7 +6,7 @@
 
     <groupId>com.stapimex</groupId>
     <artifactId>bao-bi</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <version>1.0.2</version>
     <name>bao-bi</name>
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

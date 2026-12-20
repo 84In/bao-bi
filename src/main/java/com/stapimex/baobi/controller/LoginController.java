@@ -6,6 +6,7 @@ import com.stapimex.baobi.dao.NguoiDungDao;
 import com.stapimex.baobi.model.NguoiDung;
 import com.stapimex.baobi.model.UserSession;
 import com.stapimex.baobi.view.LoginView;
+import com.stapimex.baobi.view.ui.Notification;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
@@ -200,7 +201,7 @@ public class LoginController {
             testTask.setOnSucceeded(ev -> {
                 okBtn.setDisable(false);
                 if (!Boolean.TRUE.equals(testTask.getValue())) {
-                    view.setError("Không kiểm tra được kết nối tới CSDL " + db);
+                    Platform.runLater(() -> Notification.showError(null, "Kết nối thất bại", "Không thể kết nối tới CSDL " + db + " tại " + host + ":" + port, null));
                     return;
                 }
                 try {
@@ -212,11 +213,11 @@ public class LoginController {
                     dialog.hide();
 
                     String msg = "Đã lưu cấu hình tại:\n" + DbConfigStore.getConfigPath();
-                    Platform.runLater(() -> showInfo(msg));
+                    Platform.runLater(() -> Notification.showInfo(null, "Cấu hình thành công", msg, null));
                 } catch (IOException ex) {
-                    view.setError("Không thể ghi file cấu hình: " + ex.getMessage());
+                    Platform.runLater(() -> Notification.showError(null, "Lỗi cấu hình", "Không thể ghi file cấu hình: " + ex.getMessage(), null));
                 } catch (RuntimeException ex) {
-                    view.setError("Lỗi cấu hình máy chủ: " + ex.getMessage());
+                    Platform.runLater(() -> Notification.showError(null, "Lỗi cấu hình", "Lỗi cấu hình máy chủ: " + ex.getMessage(), null));
                 }
 
 
@@ -224,7 +225,7 @@ public class LoginController {
             testTask.setOnFailed(ev -> {
                 okBtn.setDisable(false);
                 Throwable ex = testTask.getException();
-                view.setError("Lỗi cấu hình máy chủ: " + (ex != null ? ex.getMessage() : "Không xác định"));
+                Platform.runLater(() -> Notification.showError(null, "Lỗi cấu hình", "Lỗi cấu hình máy chủ: " + (ex != null ? ex.getMessage() : "Không xác định"), null));
             });
             Thread t = new Thread(testTask, "baobi-db-test");
             t.setDaemon(true);
@@ -232,12 +233,6 @@ public class LoginController {
         });
 
         dialog.showAndWait();
-    }
-
-    private void showInfo(String message) {
-        Alert alert = new Alert(Alert.AlertType.INFORMATION, message, ButtonType.OK);
-        alert.setHeaderText("Cấu hình thành công");
-        alert.showAndWait();
     }
 
     private record AuthResult(boolean success, String message, NguoiDung user) {

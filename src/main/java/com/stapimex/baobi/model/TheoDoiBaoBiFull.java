@@ -53,6 +53,19 @@ public class TheoDoiBaoBiFull {
     private BigDecimal tonKhoVatTu;        // 35_ton_kho_vat_tu
     private BigDecimal tonKhoTong;         // 36_ton_kho_tong
 
+    private long id;
+    private long idDonHang;
+    private long idVatTu;
+
+    private long version = 1;
+    private String updatedBy;
+    private java.sql.Timestamp updatedAt;
+
+    private long pbVersion = 1;
+    private String pbUpdatedBy;
+    private long clVersion = 0;
+    private String clUpdatedBy;
+
     public String getTenHang() { return tenHang; }
     public void setTenHang(String tenHang) { this.tenHang = tenHang; }
 
@@ -175,6 +188,36 @@ public class TheoDoiBaoBiFull {
 
     public BigDecimal getTonKhoTong() { return tonKhoTong; }
     public void setTonKhoTong(BigDecimal tonKhoTong) { this.tonKhoTong = tonKhoTong; }
+
+    public long getId() { return id; }
+    public void setId(long id) { this.id = id; }
+
+    public long getIdDonHang() { return idDonHang; }
+    public void setIdDonHang(long idDonHang) { this.idDonHang = idDonHang; }
+
+    public long getIdVatTu() { return idVatTu; }
+    public void setIdVatTu(long idVatTu) { this.idVatTu = idVatTu; }
+
+    public long getVersion() { return version; }
+    public void setVersion(long version) { this.version = version; }
+
+    public String getUpdatedBy() { return updatedBy; }
+    public void setUpdatedBy(String updatedBy) { this.updatedBy = updatedBy; }
+
+    public java.sql.Timestamp getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(java.sql.Timestamp updatedAt) { this.updatedAt = updatedAt; }
+
+    public long getPbVersion() { return pbVersion; }
+    public void setPbVersion(long pbVersion) { this.pbVersion = pbVersion; }
+
+    public String getPbUpdatedBy() { return pbUpdatedBy; }
+    public void setPbUpdatedBy(String pbUpdatedBy) { this.pbUpdatedBy = pbUpdatedBy; }
+
+    public long getClVersion() { return clVersion; }
+    public void setClVersion(long clVersion) { this.clVersion = clVersion; }
+
+    public String getClUpdatedBy() { return clUpdatedBy; }
+    public void setClUpdatedBy(String clUpdatedBy) { this.clUpdatedBy = clUpdatedBy; }
 }
 
 class ViewXuatHopDong {
@@ -239,4 +282,6 @@ class ViewXuatHopDong {
     public void setGhiChu(String ghiChu) { this.ghiChu = ghiChu; }
     public LocalDateTime getThoiGianChuyen() { return thoiGianChuyen; }
     public void setThoiGianChuyen(LocalDateTime thoiGianChuyen) { this.thoiGianChuyen = thoiGianChuyen; }
+
+
 }

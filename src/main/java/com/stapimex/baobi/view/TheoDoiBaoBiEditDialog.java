@@ -1,6 +1,7 @@
 package com.stapimex.baobi.view;
 
 import com.stapimex.baobi.model.TheoDoiBaoBiFull;
+import com.stapimex.baobi.service.TheoDoiBaoBiSaveService;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.control.ButtonBar;
@@ -16,7 +17,9 @@ import javafx.scene.layout.VBox;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 
-public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiFull> {
+public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiEditDialog.EditResult> {
+
+    public record EditResult(TheoDoiBaoBiFull baseSnapshot, TheoDoiBaoBiFull editedRow) {}
 
     private static final DecimalFormat NUM_FMT = new DecimalFormat("#,##0.####");
     private static final String LOCKED_STYLE =
@@ -24,21 +27,36 @@ public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiFull> {
     private static final String EDIT_STYLE =
             "-fx-background-color: #ffffff; -fx-border-color: #94a3b8;";
 
+    private final TheoDoiBaoBiFull baseSnapshot;
+
     public TheoDoiBaoBiEditDialog(TheoDoiBaoBiFull row) {
+        this.baseSnapshot = TheoDoiBaoBiSaveService.copyRow(row);
+
         setTitle("Chỉnh sửa dòng theo dõi bao bì");
-        setHeaderText("Hợp đồng: " + safe(row.getHopDong()) + "  |  Mã VT: " + safe(row.getMaVatTu()));
+        setHeaderText("Hợp đồng: " + safe(row.getHopDong())
+                + "  |  Mã VT: " + safe(row.getMaVatTu())
+                + "  |  PB v" + row.getPbVersion()
+                + "  |  CL v" + row.getClVersion());
 
         ButtonType btnSave = new ButtonType("Lưu thay đổi", ButtonBar.ButtonData.OK_DONE);
         ButtonType btnCancel = new ButtonType("Hủy", ButtonBar.ButtonData.CANCEL_CLOSE);
         getDialogPane().getButtonTypes().addAll(btnSave, btnCancel);
 
-        // ===== CÁC Ô CHO PHÉP CHỈNH SỬA (gồm SL định mức & SL cần lấy để xuất phiếu) =====
+        // ===== 5 TRƯỜNG LƯU CSDL CÓ KIỂM TRA XUNG ĐỘT =====
+        TextField tfDinhMuc = editField(fmtNum(row.getSoLuongTheoDinhMuc()));
+        TextField tfTonRaKiem = editField(fmtNum(row.getTonRaKiem()));
+        TextField tfCanLay = editField(fmtNum(row.getSoLuongCanLay()));
+        TextField tfLoaiPhieu = editField(row.getLoaiPhieu());
+        TextArea taGhiChu = new TextArea(safe(row.getGhiChu()));
+        taGhiChu.setPrefRowCount(2);
+        taGhiChu.setWrapText(true);
+
+        // ===== CÁC Ô THÔNG TIN ĐÃ MỞ KHÓA CHO CHỈNH SỬA =====
         TextField tfTenHang = editField(row.getTenHang());
         TextField tfHieuBaoBi = editField(row.getHieuBaoBi());
         TextField tfMaVatTu = editField(row.getMaVatTu());
         TextField tfTenVatTu = editField(row.getTenVatTu());
         TextField tfDvt = editField(row.getDvt());
-        TextField tfDinhMuc = editField(fmtNum(row.getSoLuongTheoDinhMuc()));
         TextField tfKhachHang = editField(row.getKhachHang());
         TextField tfHopDong = editField(row.getHopDong());
         TextField tfQuiCach = editField(row.getQuiCach());
@@ -53,21 +71,14 @@ public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiFull> {
         TextField tfDot3Ngay = editField(row.getDot3Ngay());
         TextField tfDot3Sl = editField(fmtNum(row.getDot3SoLuong()));
 
-        TextField tfTonRaKiem = editField(fmtNum(row.getTonRaKiem()));
         TextField tfNhap = editField(fmtNum(row.getNhap()));
         TextField tfXuat = editField(fmtNum(row.getXuat()));
         TextField tfSlChuyenAnPhu = editField(fmtNum(row.getSlChuyenAnPhu()));
         TextField tfChungNhan = editField(row.getChungNhan());
         TextField tfThoiGianHt = editField(row.getThoiGianHoanThanh());
         TextField tfChuaThayBb = editField(row.getChuaThayBaoBi());
-        TextField tfCanLay = editField(fmtNum(row.getSoLuongCanLay()));
-        TextField tfLoaiPhieu = editField(row.getLoaiPhieu());
 
-        TextArea taGhiChu = new TextArea(safe(row.getGhiChu()));
-        taGhiChu.setPrefRowCount(2);
-        taGhiChu.setWrapText(true);
-
-        // ===== CÁC Ô CÔNG THỨC — KHÓA CHẶT =====
+        // ===== CÁC Ô CÔNG THỨC — KHÓA CHỈ ĐỌC =====
         TextField lockLanhTheoHd = lockedField(fmtNum(row.getSoLuongLanhTheoHd()));
         TextField lockBaoGoiThem = lockedField(fmtNum(row.getSlThungCanBaoGoiThem()));
         TextField lockNhanThem = lockedField(fmtNum(row.getSlThungCanNhanThem()));
@@ -81,23 +92,26 @@ public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiFull> {
         TextField lockTongGoiY = lockedField(fmtNum(row.getTongSlGoiYLanhBb()));
         TextField lockTonKhoTong = lockedField(fmtNum(row.getTonKhoTong()));
 
-        GridPane editGrid = newGrid();
-        int r = 0;
-        addPair(editGrid, r++, "Tên hàng (1)", tfTenHang, "N.Hiệu bao bì (2)", tfHieuBaoBi);
-        addPair(editGrid, r++, "Mã vật tư (3)", tfMaVatTu, "ĐVT (5)", tfDvt);
-        addFull(editGrid, r++, "Tên vật tư (4)", tfTenVatTu);
-        addPair(editGrid, r++, "SL định mức (xuất phiếu)", tfDinhMuc, "SL cần lấy (30) (xuất phiếu)", tfCanLay);
-        addPair(editGrid, r++, "Khách hàng (6)", tfKhachHang, "Hợp đồng (7)", tfHopDong);
-        addPair(editGrid, r++, "Qui cách (8)", tfQuiCach, "Size (9)", tfSize);
-        addPair(editGrid, r++, "APSX (10)", tfApsx, "TLSX", tfTlsx);
-        addPair(editGrid, r++, "Đợt 1 - Ngày", tfDot1Ngay, "Đợt 1 - SL", tfDot1Sl);
-        addPair(editGrid, r++, "Đợt 2 - Ngày", tfDot2Ngay, "Đợt 2 - SL", tfDot2Sl);
-        addPair(editGrid, r++, "Đợt 3 - Ngày", tfDot3Ngay, "Đợt 3 - SL", tfDot3Sl);
-        addPair(editGrid, r++, "Tồn/Rà kiểm (14)", tfTonRaKiem, "Nhập (15)", tfNhap);
-        addPair(editGrid, r++, "Xuất (16)", tfXuat, "SL Chuyển An Phú (17)", tfSlChuyenAnPhu);
-        addPair(editGrid, r++, "Chứng nhận (20)", tfChungNhan, "Thời gian HT (21)", tfThoiGianHt);
-        addPair(editGrid, r++, "Chưa thay BB (22)", tfChuaThayBb, "Loại phiếu (31)", tfLoaiPhieu);
-        addFull(editGrid, r++, "Ghi chú (32)", taGhiChu);
+        GridPane coreEditGrid = newGrid();
+        int cr = 0;
+        addPair(coreEditGrid, cr++, "SL định mức (xuất phiếu)", tfDinhMuc, "Tồn/Rà kiểm (14)", tfTonRaKiem);
+        addPair(coreEditGrid, cr++, "SL cần lấy (30) (xuất phiếu)", tfCanLay, "Loại phiếu (31)", tfLoaiPhieu);
+        addFull(coreEditGrid, cr++, "Ghi chú (32)", taGhiChu);
+
+        GridPane infoEditGrid = newGrid();
+        int ir = 0;
+        addPair(infoEditGrid, ir++, "Tên hàng (1)", tfTenHang, "N.Hiệu bao bì (2)", tfHieuBaoBi);
+        addPair(infoEditGrid, ir++, "Mã vật tư (3)", tfMaVatTu, "ĐVT (5)", tfDvt);
+        addFull(infoEditGrid, ir++, "Tên vật tư (4)", tfTenVatTu);
+        addPair(infoEditGrid, ir++, "Khách hàng (6)", tfKhachHang, "Hợp đồng (7)", tfHopDong);
+        addPair(infoEditGrid, ir++, "Qui cách (8)", tfQuiCach, "Size (9)", tfSize);
+        addPair(infoEditGrid, ir++, "APSX (10)", tfApsx, "TLSX", tfTlsx);
+        addPair(infoEditGrid, ir++, "Đợt 1 - Ngày", tfDot1Ngay, "Đợt 1 - SL", tfDot1Sl);
+        addPair(infoEditGrid, ir++, "Đợt 2 - Ngày", tfDot2Ngay, "Đợt 2 - SL", tfDot2Sl);
+        addPair(infoEditGrid, ir++, "Đợt 3 - Ngày", tfDot3Ngay, "Đợt 3 - SL", tfDot3Sl);
+        addPair(infoEditGrid, ir++, "Nhập (15)", tfNhap, "Xuất (16)", tfXuat);
+        addPair(infoEditGrid, ir++, "SL Chuyển An Phú (17)", tfSlChuyenAnPhu, "Chưa thay BB (22)", tfChuaThayBb);
+        addPair(infoEditGrid, ir++, "Chứng nhận (20)", tfChungNhan, "Thời gian HT (21)", tfThoiGianHt);
 
         GridPane lockGrid = newGrid();
         int lr = 0;
@@ -108,52 +122,57 @@ public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiFull> {
         addPair(lockGrid, lr++, "TBB (27)", lockTbb, "KH phân bổ (28)", lockKhPhanBo);
         addPair(lockGrid, lr++, "Tổng gợi ý lãnh BB (29)", lockTongGoiY, "SL Tồn kho Tổng", lockTonKhoTong);
 
-        Label lblEditTitle = sectionLabel("Thông tin được phép chỉnh sửa", "#0284c7");
+        Label lblCoreTitle = sectionLabel("5 trường lưu xuống CSDL (có kiểm tra xung đột)", "#0284c7");
+        Label lblInfoTitle = sectionLabel("Thông tin đơn hàng, đợt giao & tồn kho (cho phép chỉnh sửa)", "#0f766e");
         Label lblLockTitle = sectionLabel("Cột công thức tính toán (khóa chỉ đọc)", "#dc2626");
 
-        VBox content = new VBox(10, lblEditTitle, editGrid, lblLockTitle, lockGrid);
+        VBox content = new VBox(10, lblCoreTitle, coreEditGrid, lblInfoTitle, infoEditGrid, lblLockTitle, lockGrid);
         content.setPadding(new Insets(10));
 
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
-        scroll.setPrefSize(780, 560);
+        scroll.setPrefSize(800, 600);
         getDialogPane().setContent(scroll);
 
         setResultConverter(btn -> {
             if (btn != btnSave) {
                 return null;
             }
-            row.setTenHang(tfTenHang.getText().trim());
-            row.setHieuBaoBi(tfHieuBaoBi.getText().trim());
-            row.setMaVatTu(tfMaVatTu.getText().trim());
-            row.setTenVatTu(tfTenVatTu.getText().trim());
-            row.setDvt(tfDvt.getText().trim());
-            row.setSoLuongTheoDinhMuc(parseDecimal(tfDinhMuc.getText()));
-            row.setKhachHang(tfKhachHang.getText().trim());
-            row.setHopDong(tfHopDong.getText().trim());
-            row.setQuiCach(tfQuiCach.getText().trim());
-            row.setSize(tfSize.getText().trim());
-            row.setApsx(parseDecimal(tfApsx.getText()));
-            row.setTlsx(parseDecimal(tfTlsx.getText()));
+            TheoDoiBaoBiFull edited = TheoDoiBaoBiSaveService.copyRow(this.baseSnapshot);
 
-            row.setDot1Ngay(tfDot1Ngay.getText().trim());
-            row.setDot1SoLuong(parseDecimal(tfDot1Sl.getText()));
-            row.setDot2Ngay(tfDot2Ngay.getText().trim());
-            row.setDot2SoLuong(parseDecimal(tfDot2Sl.getText()));
-            row.setDot3Ngay(tfDot3Ngay.getText().trim());
-            row.setDot3SoLuong(parseDecimal(tfDot3Sl.getText()));
+            edited.setSoLuongTheoDinhMuc(parseDecimal(tfDinhMuc.getText()));
+            edited.setTonRaKiem(parseDecimal(tfTonRaKiem.getText()));
+            edited.setSoLuongCanLay(parseDecimal(tfCanLay.getText()));
+            edited.setLoaiPhieu(tfLoaiPhieu.getText().trim());
+            edited.setGhiChu(taGhiChu.getText().trim());
 
-            row.setTonRaKiem(parseDecimal(tfTonRaKiem.getText()));
-            row.setNhap(parseDecimal(tfNhap.getText()));
-            row.setXuat(parseDecimal(tfXuat.getText()));
-            row.setSlChuyenAnPhu(parseDecimal(tfSlChuyenAnPhu.getText()));
-            row.setChungNhan(tfChungNhan.getText().trim());
-            row.setThoiGianHoanThanh(tfThoiGianHt.getText().trim());
-            row.setChuaThayBaoBi(tfChuaThayBb.getText().trim());
-            row.setSoLuongCanLay(parseDecimal(tfCanLay.getText()));
-            row.setLoaiPhieu(tfLoaiPhieu.getText().trim());
-            row.setGhiChu(taGhiChu.getText().trim());
-            return row;
+            edited.setTenHang(tfTenHang.getText().trim());
+            edited.setHieuBaoBi(tfHieuBaoBi.getText().trim());
+            edited.setMaVatTu(tfMaVatTu.getText().trim());
+            edited.setTenVatTu(tfTenVatTu.getText().trim());
+            edited.setDvt(tfDvt.getText().trim());
+            edited.setKhachHang(tfKhachHang.getText().trim());
+            edited.setHopDong(tfHopDong.getText().trim());
+            edited.setQuiCach(tfQuiCach.getText().trim());
+            edited.setSize(tfSize.getText().trim());
+            edited.setApsx(parseDecimal(tfApsx.getText()));
+            edited.setTlsx(parseDecimal(tfTlsx.getText()));
+
+            edited.setDot1Ngay(tfDot1Ngay.getText().trim());
+            edited.setDot1SoLuong(parseDecimal(tfDot1Sl.getText()));
+            edited.setDot2Ngay(tfDot2Ngay.getText().trim());
+            edited.setDot2SoLuong(parseDecimal(tfDot2Sl.getText()));
+            edited.setDot3Ngay(tfDot3Ngay.getText().trim());
+            edited.setDot3SoLuong(parseDecimal(tfDot3Sl.getText()));
+
+            edited.setNhap(parseDecimal(tfNhap.getText()));
+            edited.setXuat(parseDecimal(tfXuat.getText()));
+            edited.setSlChuyenAnPhu(parseDecimal(tfSlChuyenAnPhu.getText()));
+            edited.setChungNhan(tfChungNhan.getText().trim());
+            edited.setThoiGianHoanThanh(tfThoiGianHt.getText().trim());
+            edited.setChuaThayBaoBi(tfChuaThayBb.getText().trim());
+
+            return new EditResult(this.baseSnapshot, edited);
         });
     }
 

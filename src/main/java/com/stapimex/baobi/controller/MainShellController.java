@@ -43,6 +43,7 @@ public class MainShellController {
     private final Map<Route, Region> viewCache = new EnumMap<>(Route.class);
     private DonHangController donHangController;
     private TheoDoiBaoBiFullController theoDoiFullController;
+    private boolean theoDoiFullDirty = false;
 
     private final Label lblKpiHopDong = new Label("Đang tải...");
     private final Label lblKpiVatTu = new Label("Đang tải...");
@@ -146,6 +147,9 @@ public class MainShellController {
             refreshDashboardCounts();
         } else if (route == Route.HOP_DONG && wasCached && donHangController != null) {
             donHangController.loadData(null, true);
+        } else if (route == Route.THEO_DOI_FULL && wasCached && theoDoiFullDirty && theoDoiFullController != null) {
+            theoDoiFullDirty = false;
+            theoDoiFullController.loadData(false, false);
         }
     }
 
@@ -157,6 +161,7 @@ public class MainShellController {
             case HOP_DONG -> {
                 DonHangView hdView = new DonHangView();
                 this.donHangController = new DonHangController(hdView, donHangDao);
+                this.donHangController.setOnMaterialsChanged(() -> this.theoDoiFullDirty = true);
                 yield hdView;
             }
             case THEO_DOI_FULL -> {

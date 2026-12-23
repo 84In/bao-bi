@@ -3,7 +3,10 @@ package com.stapimex.baobi.controller;
 import com.stapimex.baobi.dao.DonHangDao;
 import com.stapimex.baobi.model.DonHang;
 import com.stapimex.baobi.model.TrangThaiDonHang;
+import com.stapimex.baobi.view.ChuyenHopDongDialog;
+import com.stapimex.baobi.view.DoiMaVatTuDialog;
 import com.stapimex.baobi.view.DonHangView;
+import com.stapimex.baobi.view.NhapVatTuHopDongDialog;
 import javafx.animation.PauseTransition;
 import javafx.concurrent.Task;
 import javafx.scene.control.*;
@@ -35,6 +38,7 @@ public class DonHangController {
     private DonHang selectedDonHang = null;
     private boolean updatingFilters = false;
     private boolean syncingSelection = false;
+    private Runnable onMaterialsChanged;
 
     private record LoadSnapshot(
             List<DonHang> orders,
@@ -99,6 +103,9 @@ public class DonHangController {
         });
 
         view.getBtnLamMoi().setOnAction(e -> loadData(getSelectedId(), true));
+        view.getBtnNhapVatTu().setOnAction(e -> openNhapVatTuDialog());
+        view.getBtnDoiMaVatTu().setOnAction(e -> openDoiMaVatTuDialog());
+        view.getBtnChuyenHd().setOnAction(e -> openChuyenHopDongDialog());
         view.getBtnThemHeader().setOnAction(e -> clearForm());
         view.getBtnTaoMoi().setOnAction(e -> clearForm());
         view.getBtnLuu().setOnAction(e -> handleSave());
@@ -595,6 +602,58 @@ public class DonHangController {
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.showAndWait();
+    }
+
+    public void setOnMaterialsChanged(Runnable onMaterialsChanged) {
+        this.onMaterialsChanged = onMaterialsChanged;
+    }
+
+    private void openNhapVatTuDialog() {
+        Long idDh = selectedDonHang != null ? selectedDonHang.getIdDonHang() : null;
+        NhapVatTuHopDongDialog dialog = new NhapVatTuHopDongDialog(idDh, currentUser());
+        if (view.getScene() != null && view.getScene().getWindow() != null) {
+            dialog.initOwner(view.getScene().getWindow());
+        }
+        dialog.showAndWait().ifPresent(saved -> {
+            if (Boolean.TRUE.equals(saved)) {
+                view.setStatus("Đã cập nhật danh sách vật tư cho hợp đồng.", false);
+                if (onMaterialsChanged != null) {
+                    onMaterialsChanged.run();
+                }
+            }
+        });
+    }
+
+    private void openDoiMaVatTuDialog() {
+        Long idDh = selectedDonHang != null ? selectedDonHang.getIdDonHang() : null;
+        DoiMaVatTuDialog dialog = new DoiMaVatTuDialog(idDh, null, currentUser());
+        if (view.getScene() != null && view.getScene().getWindow() != null) {
+            dialog.initOwner(view.getScene().getWindow());
+        }
+        dialog.showAndWait().ifPresent(swapped -> {
+            if (Boolean.TRUE.equals(swapped)) {
+                view.setStatus("Đã đổi mã vật tư cho hợp đồng.", false);
+                if (onMaterialsChanged != null) {
+                    onMaterialsChanged.run();
+                }
+            }
+        });
+    }
+
+    private void openChuyenHopDongDialog() {
+        Long idDh = selectedDonHang != null ? selectedDonHang.getIdDonHang() : null;
+        ChuyenHopDongDialog dialog = new ChuyenHopDongDialog(idDh, null, currentUser());
+        if (view.getScene() != null && view.getScene().getWindow() != null) {
+            dialog.initOwner(view.getScene().getWindow());
+        }
+        dialog.showAndWait().ifPresent(transferred -> {
+            if (Boolean.TRUE.equals(transferred)) {
+                view.setStatus("Đã thực hiện chuyển Hợp đồng.", false);
+                if (onMaterialsChanged != null) {
+                    onMaterialsChanged.run();
+                }
+            }
+        });
     }
 
     public void shutdown() {

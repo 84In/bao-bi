@@ -1,5 +1,6 @@
 package com.stapimex.baobi.service;
 
+import com.stapimex.baobi.dao.TheoDoiBaoBiFullDao;
 import com.stapimex.baobi.model.TheoDoiBaoBiFull;
 
 import java.math.BigDecimal;
@@ -53,6 +54,8 @@ public class TheoDoiBaoBiSaveService {
             DateTimeFormatter.ofPattern("d/M/yyyy"),
             DateTimeFormatter.ofPattern("dd-MM-yyyy")
     );
+
+    private final TheoDoiBaoBiFullDao readDao = new TheoDoiBaoBiFullDao();
 
     public SaveOutcome saveWithConflictCheck(
             Connection conn,
@@ -725,85 +728,7 @@ public class TheoDoiBaoBiSaveService {
             long idVatTu,
             TheoDoiBaoBiFull fallback
     ) throws SQLException {
-        String sql = """
-                SELECT *
-                FROM view_bang_theo_doi_bao_bi_full
-                WHERE id_don_hang = ? AND id_vat_tu = ?
-                LIMIT 1
-                """;
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setLong(1, idDonHang);
-            ps.setLong(2, idVatTu);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) return fallback;
-                TheoDoiBaoBiFull row = copyRow(fallback);
-                row.setTenHang(getStringSafe(rs, "1_ten_hang", row.getTenHang()));
-                row.setHieuBaoBi(getStringSafe(rs, "2_hieu_bao_bi", row.getHieuBaoBi()));
-                row.setKhachHang(getStringSafe(rs, "3_khach_hang", row.getKhachHang()));
-                row.setHopDong(getStringSafe(rs, "4_hop_dong", row.getHopDong()));
-                row.setQuiCach(getStringSafe(rs, "5_qui_cach", row.getQuiCach()));
-                row.setSize(getStringSafe(rs, "6_size", row.getSize()));
-                row.setApsx(getBigDecimalSafe(rs, "7_apsx", row.getApsx()));
-                row.setTlsx(getBigDecimalSafe(rs, "8_tlsx", row.getTlsx()));
-                row.setDot1Ngay(getStringSafe(rs, "9_dot_1_ngay", row.getDot1Ngay()));
-                row.setDot1SoLuong(getBigDecimalSafe(rs, "9_dot_1_so_luong", row.getDot1SoLuong()));
-                row.setDot2Ngay(getStringSafe(rs, "9_dot_2_ngay", row.getDot2Ngay()));
-                row.setDot2SoLuong(getBigDecimalSafe(rs, "9_dot_2_so_luong", row.getDot2SoLuong()));
-                row.setDot3Ngay(getStringSafe(rs, "9_dot_3_ngay", row.getDot3Ngay()));
-                row.setDot3SoLuong(getBigDecimalSafe(rs, "9_dot_3_so_luong", row.getDot3SoLuong()));
-                row.setTonRaKiem(getBigDecimalSafe(rs, "10_ton_ra_kiem", row.getTonRaKiem()));
-                row.setNhap(getBigDecimalSafe(rs, "11_nhap", row.getNhap()));
-                row.setXuat(getBigDecimalSafe(rs, "12_xuat", row.getXuat()));
-                row.setSlChuyenAnPhu(getBigDecimalSafe(rs, "13_sl_chuyen_an_phu", row.getSlChuyenAnPhu()));
-                row.setSlThungCanBaoGoiThem(getBigDecimalSafe(rs, "14_sl_thung_can_bao_goi_them", row.getSlThungCanBaoGoiThem()));
-                row.setSlThungCanNhanThem(getBigDecimalSafe(rs, "15_sl_thung_can_nhan_them", row.getSlThungCanNhanThem()));
-                row.setChungNhan(getStringSafe(rs, "16_chung_nhan", row.getChungNhan()));
-                row.setThoiGianHoanThanh(getStringSafe(rs, "17_thoi_gian_hoan_thanh", row.getThoiGianHoanThanh()));
-                row.setMaVatTu(getStringSafe(rs, "18_ma_vat_tu", row.getMaVatTu()));
-                row.setTenVatTu(getStringSafe(rs, "19_ten_vat_tu", row.getTenVatTu()));
-                row.setDvt(getStringSafe(rs, "20_dvt", row.getDvt()));
-                row.setSoLuongTheoDinhMuc(getBigDecimalSafe(rs, "21_so_luong_theo_dinh_muc", row.getSoLuongTheoDinhMuc()));
-                row.setSoLuongLanhTheoHd(getBigDecimalSafe(rs, "22_so_luong_lanh_theo_hd", row.getSoLuongLanhTheoHd()));
-                row.setTongSlGoiYLanhBb(getBigDecimalSafe(rs, "29_tong_sl_goi_y_lanh_bb", row.getTongSlGoiYLanhBb()));
-                row.setSoLuongCanLay(getBigDecimalSafe(rs, "30_so_luong_can_lay", row.getSoLuongCanLay()));
-                row.setLoaiPhieu(getStringSafe(rs, "31_loai_phieu", row.getLoaiPhieu()));
-                row.setChuaThayBaoBi(getStringSafe(rs, "32_chua_thay_bao_bi", row.getChuaThayBaoBi()));
-                row.setGhiChu(getStringSafe(rs, "33_ghi_chu", row.getGhiChu()));
-                row.setTonKhoVatTu(getBigDecimalSafe(rs, "35_ton_kho_vat_tu", row.getTonKhoVatTu()));
-                row.setTonKhoTong(getBigDecimalSafe(rs, "36_ton_kho_tong", row.getTonKhoTong()));
-                row.setIdDonHang(getLongSafe(rs, "id_don_hang", idDonHang));
-                row.setIdVatTu(getLongSafe(rs, "id_vat_tu", idVatTu));
-                row.setPbVersion(getLongSafe(rs, "pb_version", row.getPbVersion()));
-                row.setPbUpdatedBy(getStringSafe(rs, "pb_updated_by", row.getPbUpdatedBy()));
-                row.setClVersion(getLongSafe(rs, "cl_version", row.getClVersion()));
-                row.setClUpdatedBy(getStringSafe(rs, "cl_updated_by", row.getClUpdatedBy()));
-                return row;
-            }
-        }
-    }
-
-    private BigDecimal getBigDecimalSafe(ResultSet rs, String col, BigDecimal fallback) {
-        try {
-            return rs.getBigDecimal(col);
-        } catch (SQLException ignored) {
-            return fallback;
-        }
-    }
-
-    private String getStringSafe(ResultSet rs, String col, String fallback) {
-        try {
-            return rs.getString(col);
-        } catch (SQLException ignored) {
-            return fallback;
-        }
-    }
-
-    private long getLongSafe(ResultSet rs, String col, long fallback) {
-        try {
-            return rs.getLong(col);
-        } catch (SQLException ignored) {
-            return fallback;
-        }
+        return readDao.findOneByKeys(conn, idDonHang, idVatTu).orElse(fallback);
     }
 
     public static TheoDoiBaoBiFull copyRow(TheoDoiBaoBiFull src) {

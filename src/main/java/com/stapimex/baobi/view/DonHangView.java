@@ -40,6 +40,9 @@ public class DonHangView extends BorderPane {
 
     private final Button btnLamMoi = new Button("Làm mới");
     private final Button btnXuatExcel = new Button("Xuất Excel");
+    private final Button btnNhapVatTu = new Button("📦 Nhập vật tư");
+    private final Button btnDoiMaVatTu = new Button("🔄 Đổi mã VT");
+    private final Button btnChuyenHd = new Button("🔀 Chuyển HĐ");
     private final Button btnThemHeader = new Button("+ Thêm hợp đồng");
 
     // --- Bảng dữ liệu ---
@@ -98,9 +101,12 @@ public class DonHangView extends BorderPane {
 
         btnLamMoi.getStyleClass().add("button-outlined");
         btnXuatExcel.getStyleClass().add("button-outlined");
+        btnNhapVatTu.setStyle("-fx-background-color: #16a34a; -fx-text-fill: #ffffff; -fx-font-weight: bold; -fx-cursor: hand;");
+        btnDoiMaVatTu.setStyle("-fx-background-color: #ea580c; -fx-text-fill: #ffffff; -fx-font-weight: bold; -fx-cursor: hand;");
+        btnChuyenHd.setStyle("-fx-background-color: #7c3aed; -fx-text-fill: #ffffff; -fx-font-weight: bold; -fx-cursor: hand;");
         btnThemHeader.getStyleClass().add("accent");
 
-        HBox headerBar = new HBox(10, titleBox, spacer, btnLamMoi, btnXuatExcel, btnThemHeader);
+        HBox headerBar = new HBox(10, titleBox, spacer, btnLamMoi, btnXuatExcel, btnNhapVatTu, btnDoiMaVatTu, btnChuyenHd, btnThemHeader);
         headerBar.setAlignment(Pos.CENTER_LEFT);
 
         HBox kpiRow = new HBox(12,
@@ -451,6 +457,9 @@ public class DonHangView extends BorderPane {
 
     public Button getBtnLamMoi() { return btnLamMoi; }
     public Button getBtnXuatExcel() { return btnXuatExcel; }
+    public Button getBtnNhapVatTu() { return btnNhapVatTu; }
+    public Button getBtnDoiMaVatTu() { return btnDoiMaVatTu; }
+    public Button getBtnChuyenHd() { return btnChuyenHd; }
     public Button getBtnThemHeader() { return btnThemHeader; }
 
     public TextField getTxtHopDong() { return txtHopDong; }

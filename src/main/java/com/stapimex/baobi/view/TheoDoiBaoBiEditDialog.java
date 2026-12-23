@@ -3,6 +3,7 @@ package com.stapimex.baobi.view;
 import com.stapimex.baobi.model.TheoDoiBaoBiFull;
 import com.stapimex.baobi.service.TheoDoiBaoBiSaveService;
 import javafx.geometry.Insets;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
@@ -11,8 +12,13 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.stage.Screen;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
@@ -23,9 +29,9 @@ public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiEditDialog.EditRe
 
     private static final DecimalFormat NUM_FMT = new DecimalFormat("#,##0.####");
     private static final String LOCKED_STYLE =
-            "-fx-background-color: #f1f5f9; -fx-text-fill: #475569; -fx-border-color: #cbd5e1; -fx-opacity: 1;";
+            "-fx-background-color: #f1f5f9; -fx-text-fill: #475569; -fx-border-color: #cbd5e1; -fx-opacity: 1; -fx-font-size: 13px; -fx-pref-height: 32;";
     private static final String EDIT_STYLE =
-            "-fx-background-color: #ffffff; -fx-border-color: #94a3b8;";
+            "-fx-background-color: #ffffff; -fx-border-color: #94a3b8; -fx-font-size: 13px; -fx-pref-height: 32;";
 
     private final TheoDoiBaoBiFull baseSnapshot;
 
@@ -33,6 +39,7 @@ public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiEditDialog.EditRe
         this.baseSnapshot = TheoDoiBaoBiSaveService.copyRow(row);
 
         setTitle("Chỉnh sửa dòng theo dõi bao bì");
+        setResizable(true);
         setHeaderText("Hợp đồng: " + safe(row.getHopDong())
                 + "  |  Mã VT: " + safe(row.getMaVatTu())
                 + "  |  PB v" + row.getPbVersion()
@@ -126,13 +133,35 @@ public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiEditDialog.EditRe
         Label lblInfoTitle = sectionLabel("Thông tin đơn hàng, đợt giao & tồn kho (cho phép chỉnh sửa)", "#0f766e");
         Label lblLockTitle = sectionLabel("Cột công thức tính toán (khóa chỉ đọc)", "#dc2626");
 
-        VBox content = new VBox(10, lblCoreTitle, coreEditGrid, lblInfoTitle, infoEditGrid, lblLockTitle, lockGrid);
-        content.setPadding(new Insets(10));
+        VBox content = new VBox(12, lblCoreTitle, coreEditGrid, lblInfoTitle, infoEditGrid, lblLockTitle, lockGrid);
+        content.setPadding(new Insets(14));
+        content.setStyle("-fx-font-size: 13px;");
+
+        Rectangle2D sb = Screen.getPrimary().getVisualBounds();
+        double prefW = Math.min(1080, sb.getWidth() * 0.88);
+        double prefH = Math.min(740, sb.getHeight() * 0.86);
 
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
-        scroll.setPrefSize(800, 600);
+        scroll.setPrefSize(prefW, prefH);
         getDialogPane().setContent(scroll);
+        getDialogPane().setPrefSize(prefW, prefH + 80);
+
+        setOnShown(ev -> {
+            Window win = getDialogPane().getScene() != null ? getDialogPane().getScene().getWindow() : null;
+            if (win instanceof Stage stage) {
+                Rectangle2D vb = Screen.getScreensForRectangle(stage.getX(), stage.getY(), 1, 1)
+                        .stream().findFirst().orElse(Screen.getPrimary()).getVisualBounds();
+                double w = Math.min(1100, vb.getWidth() * 0.88);
+                double h = Math.min(780, vb.getHeight() * 0.88);
+                stage.setMinWidth(880);
+                stage.setMinHeight(580);
+                stage.setWidth(w);
+                stage.setHeight(h);
+                stage.setX(vb.getMinX() + (vb.getWidth() - w) / 2.0);
+                stage.setY(vb.getMinY() + (vb.getHeight() - h) / 2.0);
+            }
+        });
 
         setResultConverter(btn -> {
             if (btn != btnSave) {
@@ -192,8 +221,17 @@ public class TheoDoiBaoBiEditDialog extends Dialog<TheoDoiBaoBiEditDialog.EditRe
 
     private GridPane newGrid() {
         GridPane g = new GridPane();
-        g.setHgap(10);
-        g.setVgap(8);
+        g.setHgap(12);
+        g.setVgap(10);
+        ColumnConstraints cLabel1 = new ColumnConstraints();
+        cLabel1.setMinWidth(175);
+        ColumnConstraints cInput1 = new ColumnConstraints();
+        cInput1.setHgrow(Priority.ALWAYS);
+        ColumnConstraints cLabel2 = new ColumnConstraints();
+        cLabel2.setMinWidth(165);
+        ColumnConstraints cInput2 = new ColumnConstraints();
+        cInput2.setHgrow(Priority.ALWAYS);
+        g.getColumnConstraints().addAll(cLabel1, cInput1, cLabel2, cInput2);
         return g;
     }
 

@@ -67,16 +67,22 @@ public class BaoBiFormulaService {
             }
             row.setSoLuongLanhTheoHd(slLanhTheoHd);
 
-            // 3. 14_sl_thung_can_bao_goi_them (cột W): SL lãnh theo HĐ - Nhập
-            BigDecimal baoGoiThem = slLanhTheoHd.subtract(nhap).setScale(2, RoundingMode.HALF_UP);
+            // 3. 14_sl_thung_can_bao_goi_them (cột W): (18) = (12) - (16) = SL lãnh theo HĐ - Xuất (không âm)
+            BigDecimal baoGoiThem = slLanhTheoHd.subtract(xuatQuyDoi).setScale(2, RoundingMode.HALF_UP);
+            if (baoGoiThem.compareTo(BigDecimal.ZERO) < 0) {
+                baoGoiThem = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            }
             row.setSlThungCanBaoGoiThem(baoGoiThem);
 
-            // 4. 15_sl_thung_can_nhan_them (cột X): SL lãnh theo HĐ - Tồn ra kiểm - Nhập + SL chuyển ăn phủ
+            // 4. 15_sl_thung_can_nhan_them (cột X): SL lãnh theo HĐ - Tồn rà kiểm - Nhập + SL chuyển An Phú (không âm)
             BigDecimal nhanThem = slLanhTheoHd
                     .subtract(tonRaKiem)
                     .subtract(nhap)
                     .add(slChuyenAnPhu)
                     .setScale(2, RoundingMode.HALF_UP);
+            if (nhanThem.compareTo(BigDecimal.ZERO) < 0) {
+                nhanThem = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            }
             row.setSlThungCanNhanThem(nhanThem);
 
             // 5. 29_tong_sl_goi_y_lanh_bb (cột AJ): tính từ phân bổ AD:AF + quy cách + hệ số PE

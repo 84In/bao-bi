@@ -5,6 +5,9 @@ import com.stapimex.baobi.dao.TheoDoiBaoBiFullDao;
 import com.stapimex.baobi.model.TheoDoiBaoBiFull;
 import com.stapimex.baobi.service.BaoBiFormulaService;
 import com.stapimex.baobi.service.TheoDoiBaoBiSaveService;
+import com.stapimex.baobi.view.ChuyenHopDongDialog;
+import com.stapimex.baobi.view.DoiMaVatTuDialog;
+import com.stapimex.baobi.view.NhapVatTuHopDongDialog;
 import com.stapimex.baobi.view.TheoDoiBaoBiEditDialog;
 import com.stapimex.baobi.view.TheoDoiBaoBiFullView;
 import com.stapimex.baobi.view.ui.Notification;
@@ -13,7 +16,6 @@ import javafx.concurrent.Task;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.TableRow;
 import javafx.stage.FileChooser;
 
 import java.io.BufferedWriter;
@@ -25,11 +27,18 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 public class TheoDoiBaoBiFullController {
+
+    private static final long QUY_DOI_CACHE_TTL_MS = 5 * 60 * 1000L;
 
     private final TheoDoiBaoBiFullView view;
     private final TheoDoiBaoBiFullDao dao;
@@ -37,6 +46,12 @@ public class TheoDoiBaoBiFullController {
     private final Supplier<String> currentActorSupplier;
     private final ExecutorService executor;
     private final BaoBiFormulaService formulaService = new BaoBiFormulaService();
+    private final AtomicLong loadSequence = new AtomicLong(0);
+
+    private volatile Map<String, BigDecimal> cachedQuyDoiMap;
+    private volatile long quyDoiLoadedAtMs = 0L;
+    private boolean loadingForEdit = false;
+    private boolean updatingFilterOptions = false;
 
     public TheoDoiBaoBiFullController(TheoDoiBaoBiFullView view, TheoDoiBaoBiFullDao dao) {
         this(view, dao, new TheoDoiBaoBiSaveService(), () -> System.getProperty("user.name"));
@@ -52,51 +67,215 @@ public class TheoDoiBaoBiFullController {
         this.dao = dao;
         this.saveService = saveService;
         this.currentActorSupplier = currentActorSupplier != null ? currentActorSupplier : () -> "system";
-        this.executor = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "baobi-full-36-bg");
+        AtomicInteger threadIdx = new AtomicInteger(1);
+        this.executor = Executors.newFixedThreadPool(4, r -> {
+            Thread t = new Thread(r, "baobi-full-36-bg-" + threadIdx.getAndIncrement());
             t.setDaemon(true);
             return t;
         });
 
         bindEvents();
         loadFilters();
-        loadData(true);
+        loadData(true, false);
     }
 
     private void bindEvents() {
-        view.getBtnSearch().setOnAction(e -> loadData(false));
-        view.getTxtKeyword().setOnAction(e -> loadData(false));
+        view.getBtnSearch().setOnAction(e -> loadData(false, false));
+        view.getTxtKeyword().setOnAction(e -> loadData(false, false));
+        view.setOnKeywordSuggestionChosen(() -> loadData(false, false));
+        view.getCbLimit().setOnAction(e -> {
+            if (!updatingFilterOptions) {
+                loadData(false, false);
+            }
+        });
+        view.getCbKhachHang().setOnAction(e -> {
+            if (!updatingFilterOptions) {
+                loadData(false, false);
+            }
+        });
+        view.getCbTrangThai().setOnAction(e -> {
+            if (!updatingFilterOptions) {
+                loadData(false, false);
+            }
+        });
         view.getBtnRefresh().setOnAction(e -> {
             loadFilters();
-            loadData(true);
+            loadData(true, true);
         });
+        view.getBtnNhapVatTu().setOnAction(e -> openNhapVatTuDialog());
+        view.getBtnDoiMaVatTu().setOnAction(e -> openDoiMaVatTuDialog());
+        view.getBtnChuyenHd().setOnAction(e -> openChuyenHopDongDialog());
         view.getBtnExportCsv().setOnAction(e -> exportCsv());
-        view.getTable().setRowFactory(tv -> {
-            TableRow<TheoDoiBaoBiFull> row = new TableRow<>();
-            row.setOnMouseClicked(e -> {
-                if (e.getClickCount() == 2 && !row.isEmpty()) {
-                    int rowIndex = row.getIndex();
-                    TheoDoiBaoBiFull selected = row.getItem();
+        view.setOnRowDoubleClick(this::openEditDialogWithFreshData);
+    }
 
-                    TheoDoiBaoBiEditDialog dialog = new TheoDoiBaoBiEditDialog(selected);
-                    if (view.getScene() != null && view.getScene().getWindow() != null) {
-                        dialog.initOwner(view.getScene().getWindow());
-                    }
-
-                    dialog.showAndWait().ifPresent(editResult -> {
-                        String actor = currentActorSupplier.get();
-                        submitSaveWithConflictCheck(
-                                rowIndex,
-                                editResult.baseSnapshot(),
-                                editResult.editedRow(),
-                                actor,
-                                false
-                        );
-                    });
-                }
-            });
-            return row;
+    private void openNhapVatTuDialog() {
+        TheoDoiBaoBiFull selected = view.getTable().getSelectionModel().getSelectedItem();
+        Long initialIdDonHang = (selected != null && selected.getIdDonHang() > 0)
+                ? selected.getIdDonHang()
+                : null;
+        NhapVatTuHopDongDialog dialog = new NhapVatTuHopDongDialog(initialIdDonHang, currentActorSupplier.get());
+        if (view.getScene() != null && view.getScene().getWindow() != null) {
+            dialog.initOwner(view.getScene().getWindow());
+        }
+        dialog.showAndWait().ifPresent(saved -> {
+            if (Boolean.TRUE.equals(saved)) {
+                loadData(false, false);
+            }
         });
+    }
+
+    private void openDoiMaVatTuDialog() {
+        TheoDoiBaoBiFull selected = view.getTable().getSelectionModel().getSelectedItem();
+        Long initialIdDonHang = (selected != null && selected.getIdDonHang() > 0) ? selected.getIdDonHang() : null;
+        Long initialIdVatTu = (selected != null && selected.getIdVatTu() > 0) ? selected.getIdVatTu() : null;
+
+        DoiMaVatTuDialog dialog = new DoiMaVatTuDialog(initialIdDonHang, initialIdVatTu, currentActorSupplier.get());
+        if (view.getScene() != null && view.getScene().getWindow() != null) {
+            dialog.initOwner(view.getScene().getWindow());
+        }
+        dialog.showAndWait().ifPresent(swapped -> {
+            if (Boolean.TRUE.equals(swapped)) {
+                loadData(false, false);
+            }
+        });
+    }
+
+    private void openChuyenHopDongDialog() {
+        TheoDoiBaoBiFull selected = view.getTable().getSelectionModel().getSelectedItem();
+        Long initialIdDonHang = (selected != null && selected.getIdDonHang() > 0) ? selected.getIdDonHang() : null;
+        Long initialIdVatTu = (selected != null && selected.getIdVatTu() > 0) ? selected.getIdVatTu() : null;
+
+        ChuyenHopDongDialog dialog = new ChuyenHopDongDialog(initialIdDonHang, initialIdVatTu, currentActorSupplier.get());
+        if (view.getScene() != null && view.getScene().getWindow() != null) {
+            dialog.initOwner(view.getScene().getWindow());
+        }
+        dialog.showAndWait().ifPresent(transferred -> {
+            if (Boolean.TRUE.equals(transferred)) {
+                loadData(false, false);
+            }
+        });
+    }
+
+    /**
+     * Gọi về CSDL lấy dữ liệu mới nhất của dòng được chọn trước khi mở hộp thoại chỉnh sửa.
+     */
+    private void openEditDialogWithFreshData(int rowIndex, TheoDoiBaoBiFull selected) {
+        if (selected == null || loadingForEdit) {
+            return;
+        }
+        loadingForEdit = true;
+        view.setLoading(true, "Đang tải dữ liệu mới từ CSDL...");
+
+        Task<Optional<TheoDoiBaoBiFull>> task = new Task<>() {
+            @Override
+            protected Optional<TheoDoiBaoBiFull> call() {
+                Optional<TheoDoiBaoBiFull> freshOpt = dao.findFreshRow(selected);
+                if (freshOpt.isPresent()) {
+                    Map<String, BigDecimal> quyDoiMap = getQuyDoiMap(false);
+                    formulaService.applyFormulas(List.of(freshOpt.get()), quyDoiMap);
+                }
+                return freshOpt;
+            }
+        };
+
+        task.setOnSucceeded(e -> {
+            loadingForEdit = false;
+            view.setLoading(false);
+
+            Optional<TheoDoiBaoBiFull> freshOpt = task.getValue();
+            if (freshOpt == null || freshOpt.isEmpty()) {
+                showErrorSafe("Không tìm thấy", "Dòng dữ liệu không còn trên CSDL. Đang tải lại bảng.");
+                loadData(false, false);
+                return;
+            }
+
+            TheoDoiBaoBiFull fresh = freshOpt.get();
+            ObservableList<TheoDoiBaoBiFull> items = view.getItems();
+            int targetIdx = findRowIndex(items, rowIndex, selected, fresh);
+            if (targetIdx >= 0 && targetIdx < items.size()) {
+                items.set(targetIdx, fresh);
+                view.getTable().getSelectionModel().select(targetIdx);
+            }
+
+            TheoDoiBaoBiEditDialog dialog = new TheoDoiBaoBiEditDialog(fresh);
+            if (view.getScene() != null && view.getScene().getWindow() != null) {
+                dialog.initOwner(view.getScene().getWindow());
+            }
+
+            dialog.showAndWait().ifPresent(editResult -> {
+                String actor = currentActorSupplier.get();
+                submitSaveWithConflictCheck(
+                        targetIdx,
+                        editResult.baseSnapshot(),
+                        editResult.editedRow(),
+                        actor,
+                        false
+                );
+            });
+        });
+
+        task.setOnFailed(e -> {
+            loadingForEdit = false;
+            view.setLoading(false);
+            Throwable ex = task.getException();
+            if (ex != null) {
+                ex.printStackTrace();
+            }
+            showErrorSafe(
+                    "Lỗi tải dữ liệu",
+                    "Không thể lấy dữ liệu mới nhất từ CSDL trước khi chỉnh sửa:\n"
+                            + (ex != null ? ex.getMessage() : "Lỗi không xác định")
+            );
+        });
+
+        executor.submit(task);
+    }
+
+    private int findRowIndex(
+            ObservableList<TheoDoiBaoBiFull> items,
+            int preferredIndex,
+            TheoDoiBaoBiFull original,
+            TheoDoiBaoBiFull fresh
+    ) {
+        if (preferredIndex >= 0 && preferredIndex < items.size()) {
+            TheoDoiBaoBiFull atIdx = items.get(preferredIndex);
+            if (atIdx == original || sameRowKey(atIdx, fresh)) {
+                return preferredIndex;
+            }
+        }
+        for (int i = 0; i < items.size(); i++) {
+            TheoDoiBaoBiFull candidate = items.get(i);
+            if (candidate == original || sameRowKey(candidate, fresh)) {
+                return i;
+            }
+        }
+        return preferredIndex;
+    }
+
+    private boolean sameRowKey(TheoDoiBaoBiFull a, TheoDoiBaoBiFull b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        if (a.getIdDonHang() > 0 && b.getIdDonHang() > 0 && a.getIdVatTu() > 0 && b.getIdVatTu() > 0) {
+            return a.getIdDonHang() == b.getIdDonHang() && a.getIdVatTu() == b.getIdVatTu();
+        }
+        return Objects.equals(a.getHopDong(), b.getHopDong())
+                && Objects.equals(a.getTenHang(), b.getTenHang())
+                && Objects.equals(a.getSize(), b.getSize())
+                && Objects.equals(a.getMaVatTu(), b.getMaVatTu());
+    }
+
+    private Map<String, BigDecimal> getQuyDoiMap(boolean forceRefresh) {
+        long now = System.currentTimeMillis();
+        Map<String, BigDecimal> current = cachedQuyDoiMap;
+        if (!forceRefresh && current != null && (now - quyDoiLoadedAtMs) < QUY_DOI_CACHE_TTL_MS) {
+            return current;
+        }
+        Map<String, BigDecimal> loaded = dao.findQuyDoiBocPeMap();
+        cachedQuyDoiMap = loaded;
+        quyDoiLoadedAtMs = System.currentTimeMillis();
+        return loaded;
     }
 
     private void submitSaveWithConflictCheck(
@@ -106,7 +285,7 @@ public class TheoDoiBaoBiFullController {
             String actor,
             boolean forceOverride
     ) {
-        view.setLoading(true);
+        view.setLoading(true, "Đang lưu thay đổi...");
         Task<TheoDoiBaoBiSaveService.SaveOutcome> task = new Task<>() {
             @Override
             protected TheoDoiBaoBiSaveService.SaveOutcome call() throws Exception {
@@ -114,8 +293,10 @@ public class TheoDoiBaoBiFullController {
                     TheoDoiBaoBiSaveService.SaveOutcome outcome = forceOverride
                             ? saveService.saveForceOverride(conn, mine, actor)
                             : saveService.saveWithConflictCheck(conn, base, mine, actor);
-                    if (outcome.status() == TheoDoiBaoBiSaveService.SaveStatus.SAVED && outcome.dbRow() != null) {
-                        Map<String, BigDecimal> quyDoiMap = dao.findQuyDoiBocPeMap();
+                    if (outcome.dbRow() != null
+                            && (outcome.status() == TheoDoiBaoBiSaveService.SaveStatus.SAVED
+                            || outcome.status() == TheoDoiBaoBiSaveService.SaveStatus.CONFLICT)) {
+                        Map<String, BigDecimal> quyDoiMap = getQuyDoiMap(false);
                         formulaService.applyFormulas(List.of(outcome.dbRow()), quyDoiMap);
                     }
                     return outcome;
@@ -131,17 +312,17 @@ public class TheoDoiBaoBiFullController {
             switch (outcome.status()) {
                 case SAVED -> {
                     TheoDoiBaoBiFull fresh = outcome.dbRow() != null ? outcome.dbRow() : mine;
-                    if (rowIndex >= 0 && rowIndex < items.size()) {
-                        items.set(rowIndex, fresh);
-                        view.getTable().refresh();
-                        view.getTable().getSelectionModel().select(rowIndex);
+                    int targetIdx = findRowIndex(items, rowIndex, null, fresh);
+                    if (targetIdx >= 0 && targetIdx < items.size()) {
+                        items.set(targetIdx, fresh);
+                        view.getTable().getSelectionModel().select(targetIdx);
                     }
                     showInfoSafe("Đã lưu", "Cập nhật đầy đủ dòng theo dõi bao bì thành công.");
                 }
                 case CONFLICT -> handleConflict(rowIndex, mine, outcome, actor);
                 case NOT_FOUND -> {
                     showErrorSafe("Không tìm thấy", "Dòng dữ liệu không còn trên CSDL. Đang tải lại bảng.");
-                    loadData(false);
+                    loadData(false, false);
                 }
             }
         });
@@ -203,7 +384,7 @@ public class TheoDoiBaoBiFullController {
 
         alert.showAndWait().ifPresent(choice -> {
             if (choice == btnKeepDb) {
-                loadData(false);
+                loadData(false, false);
             } else if (choice == btnOverrideMine && dbRow != null) {
                 TheoDoiBaoBiEditDialog retryDialog = new TheoDoiBaoBiEditDialog(dbRow);
                 if (view.getScene() != null && view.getScene().getWindow() != null) {
@@ -250,7 +431,12 @@ public class TheoDoiBaoBiFullController {
         };
         task.setOnSucceeded(e -> {
             FilterData d = task.getValue();
-            view.setFilterOptions(d.khachHang(), d.trangThai());
+            updatingFilterOptions = true;
+            try {
+                view.setFilterOptions(d.khachHang(), d.trangThai());
+            } finally {
+                updatingFilterOptions = false;
+            }
         });
         task.setOnFailed(e -> {
             Throwable ex = task.getException();
@@ -260,34 +446,68 @@ public class TheoDoiBaoBiFullController {
     }
 
     public void loadData(boolean resetFilters) {
+        loadData(resetFilters, false);
+    }
+
+    public void loadData(boolean resetFilters, boolean forceRefreshCache) {
         if (resetFilters) {
-            view.getTxtKeyword().clear();
-            view.getCbKhachHang().setValue("Tất cả");
-            view.getCbTrangThai().setValue("Tất cả");
+            updatingFilterOptions = true;
+            try {
+                view.getTxtKeyword().clear();
+                view.getCbKhachHang().setValue("Tất cả");
+                view.getCbTrangThai().setValue("Tất cả");
+            } finally {
+                updatingFilterOptions = false;
+            }
         }
 
+        long requestId = loadSequence.incrementAndGet();
         String kw = view.getTxtKeyword().getText();
         String kh = view.getCbKhachHang().getValue();
         String tt = view.getCbTrangThai().getValue();
-        int limit = view.getCbLimit().getValue() == null ? 500 : view.getCbLimit().getValue();
+        int limit = view.getCbLimit().getValue() == null ? 0 : view.getCbLimit().getValue();
 
         view.setLoading(true);
         Task<List<TheoDoiBaoBiFull>> task = new Task<>() {
             @Override
             protected List<TheoDoiBaoBiFull> call() {
+                if (requestId != loadSequence.get()) {
+                    return null;
+                }
+                CompletableFuture<Map<String, BigDecimal>> peFuture =
+                        CompletableFuture.supplyAsync(() -> getQuyDoiMap(forceRefreshCache), executor);
                 List<TheoDoiBaoBiFull> rows = dao.search(kw, kh, tt, limit);
-                Map<String, BigDecimal> quyDoiMap = dao.findQuyDoiBocPeMap();
+                if (requestId != loadSequence.get()) {
+                    return null;
+                }
+                Map<String, BigDecimal> quyDoiMap = peFuture.join();
                 formulaService.applyFormulas(rows, quyDoiMap);
                 return rows;
             }
         };
 
+        boolean isUnfilteredLoad = (kw == null || kw.isBlank())
+                && (kh == null || "Tất cả".equalsIgnoreCase(kh))
+                && (tt == null || "Tất cả".equalsIgnoreCase(tt));
+
         task.setOnSucceeded(e -> {
+            if (requestId != loadSequence.get()) {
+                return;
+            }
+            List<TheoDoiBaoBiFull> rows = task.getValue();
             view.setLoading(false);
-            view.setRows(task.getValue());
+            if (rows != null) {
+                view.setRows(rows);
+                if (isUnfilteredLoad) {
+                    view.updateSearchSuggestions(rows);
+                }
+            }
         });
 
         task.setOnFailed(e -> {
+            if (requestId != loadSequence.get()) {
+                return;
+            }
             view.setLoading(false);
             Throwable ex = task.getException();
             if (ex != null) ex.printStackTrace();
@@ -376,7 +596,7 @@ public class TheoDoiBaoBiFullController {
     }
 
     public void shutdown() {
-        executor.shutdown();
+        executor.shutdownNow();
     }
 
     private record FilterData(List<String> khachHang, List<String> trangThai) {

@@ -15,10 +15,12 @@ import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
+import javafx.geometry.VPos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.IndexedCell;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -30,8 +32,10 @@ import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.skin.VirtualFlow;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -379,14 +383,28 @@ public class TheoDoiBaoBiFullView extends VBox {
     private final VBox frozenWrapper = new VBox();
     private final VBox mainWrapper = new VBox();
 
-    private final List<TableColumn<DisplayRow, ?>> pinnedColumns = new ArrayList<>();
+    private final List<TableColumn<DisplayRow, ?>> frozenPinnedColumns = new ArrayList<>();
+    private final List<TableColumn<DisplayRow, ?>> mainFirstTenColumns = new ArrayList<>();
     private final List<TableColumn<DisplayRow, ?>> scrollableColumns = new ArrayList<>();
     private final List<Label> pinnedHeaderLabels = new ArrayList<>();
-    private final DoubleProperty syncedHeaderHeight = new SimpleDoubleProperty(118);
+    private final DoubleProperty syncedHeaderHeight = new SimpleDoubleProperty(169);
+    private final DoubleProperty frozenHScrollOffset = new SimpleDoubleProperty(0);
+    private final DoubleProperty mainHScrollOffset = new SimpleDoubleProperty(0);
 
+    private boolean mainHScrollBound = false;
     private boolean tablesSynced = false;
     private boolean syncingVScroll = false;
+    private boolean suppressVScrollSync = false;
+    private long vScrollSyncGen = 0;
     private boolean syncingSelection = false;
+    private double savedDividerPosition = 0.58;
+    private VirtualFlow<?> boundFrozenFlow;
+    private VirtualFlow<?> boundMainFlow;
+    private ScrollBar boundFrozenVBar;
+    private ScrollBar boundMainVBar;
+    private Runnable syncHeaderHeightsAction;
+    private Runnable syncBottomSpacersAction;
+    private Runnable syncFrozenVScrollFromMainAction;
 
     private final ObservableList<DisplayRow> displayItems = FXCollections.observableArrayList();
     private final List<TheoDoiBaoBiFull> allDataRows = new ArrayList<>();
@@ -405,6 +423,7 @@ public class TheoDoiBaoBiFullView extends VBox {
     private record SearchSuggestion(String kind, String keywordValue, String primary, String brandTag, String secondary, String searchBlob) {}
 
     public TheoDoiBaoBiFullView() {
+        setMinWidth(0);
         setSpacing(12);
         setPadding(new Insets(4));
         getChildren().addAll(buildFilterBar(), buildTableContainer());
@@ -474,23 +493,24 @@ public class TheoDoiBaoBiFullView extends VBox {
 
     private VBox buildFilterBar() {
         txtKeyword.setPromptText("Tìm hợp đồng, nhãn hiệu BB, tên hàng, mã/tên vật tư (VD: 26WOO033 TBS)...");
-        txtKeyword.setMinWidth(220);
+        txtKeyword.setMinWidth(140);
+        txtKeyword.setPrefWidth(220);
         HBox.setHgrow(txtKeyword, Priority.ALWAYS);
 
         cbKhachHang.getItems().add("Tất cả");
         cbKhachHang.setValue("Tất cả");
-        cbKhachHang.setMinWidth(150);
-        cbKhachHang.setPrefWidth(190);
+        cbKhachHang.setMinWidth(120);
+        cbKhachHang.setPrefWidth(180);
 
         cbTrangThai.getItems().addAll(TheoDoiBaoBiFullDao.FILTER_CHUA_HOAN_THANH, "Tất cả");
         cbTrangThai.setValue(TheoDoiBaoBiFullDao.FILTER_CHUA_HOAN_THANH);
-        cbTrangThai.setMinWidth(175);
-        cbTrangThai.setPrefWidth(195);
+        cbTrangThai.setMinWidth(145);
+        cbTrangThai.setPrefWidth(190);
 
         cbLimit.getItems().addAll(0, 500, 1000, 200);
         cbLimit.setValue(0);
-        cbLimit.setMinWidth(105);
-        cbLimit.setPrefWidth(115);
+        cbLimit.setMinWidth(95);
+        cbLimit.setPrefWidth(110);
         cbLimit.setCellFactory(lv -> createLimitCell());
         cbLimit.setButtonCell(createLimitCell());
 
@@ -506,6 +526,7 @@ public class TheoDoiBaoBiFullView extends VBox {
                 lblLim, cbLimit
         );
         filterRow.setAlignment(Pos.CENTER_LEFT);
+        filterRow.setMinWidth(0);
 
         btnSearch.setMinWidth(Region.USE_PREF_SIZE);
         btnSearch.setStyle("-fx-background-color: #0284c7; -fx-text-fill: #ffffff; -fx-font-weight: bold; "
@@ -567,11 +588,8 @@ public class TheoDoiBaoBiFullView extends VBox {
                 + "-fx-background-color: #f1f5f9; -fx-padding: 5 12; -fx-background-radius: 14; "
                 + "-fx-border-color: #cbd5e1; -fx-border-radius: 14;");
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-
-        HBox actionRow = new HBox(
-                8,
+        FlowPane actionButtons = new FlowPane(
+                8, 6,
                 btnSearch,
                 btnRefresh,
                 btnNhapVatTu,
@@ -581,13 +599,20 @@ public class TheoDoiBaoBiFullView extends VBox {
                 chkGroupByContract,
                 chkPinColumns,
                 btnExpandAll,
-                btnCollapseAll,
-                spacer,
-                lblSummary
+                btnCollapseAll
         );
+        actionButtons.setAlignment(Pos.CENTER_LEFT);
+        actionButtons.setRowValignment(VPos.CENTER);
+        actionButtons.setMinWidth(0);
+        actionButtons.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(actionButtons, Priority.ALWAYS);
+
+        HBox actionRow = new HBox(10, actionButtons, lblSummary);
         actionRow.setAlignment(Pos.CENTER_LEFT);
+        actionRow.setMinWidth(0);
 
         VBox bar = new VBox(8, filterRow, actionRow);
+        bar.setMinWidth(0);
         bar.setPadding(new Insets(10, 12, 10, 12));
         bar.setStyle("-fx-background-color: #ffffff; -fx-background-radius: 10; "
                 + "-fx-border-color: #e2e8f0; -fx-border-radius: 10;");
@@ -628,21 +653,13 @@ public class TheoDoiBaoBiFullView extends VBox {
         configureTable(mainTable, false, cssUrl);
         mainTable.setStyle("-fx-border-color: #64748b; -fx-border-width: 1 1 1 0;");
 
-        // === 10 CỘT GHIM CỐ ĐỊNH BÊN TRÁI (Tên hàng → Size) ===
-        pinnedColumns.addAll(List.of(
-                textCol("TÊN HÀNG\n(1)", 92, TheoDoiBaoBiFull::getTenHang, HDR_BLUE, TXT_DARK, true, true),
-                textCol("N.HIỆU BAO BÌ\n(2)", 112, TheoDoiBaoBiFull::getHieuBaoBi, HDR_BLUE, TXT_DARK, true, true),
-                textCol("MÃ VẬT TƯ\n(3)", 122, TheoDoiBaoBiFull::getMaVatTu, HDR_YELLOW, TXT_DARK, false, true),
-                textCol("TÊN VẬT TƯ\n(4)", 205,
-                        r -> hasMaterial(r) ? r.getTenVatTu() : "(Chưa có vật tư — nhấp đúp hoặc bấm '+ Nhập vật tư HĐ')",
-                        HDR_YELLOW, TXT_DARK, false, true),
-                textCol("ĐVT\n(5)", 48, TheoDoiBaoBiFull::getDvt, HDR_YELLOW, TXT_DARK, false, true),
-                numCol("SL ĐỊNH MỨC", 72, TheoDoiBaoBiFull::getSoLuongTheoDinhMuc, HDR_YELLOW, TXT_DARK, true),
-                textCol("KHÁCH HÀNG\n(6)", 112, TheoDoiBaoBiFull::getKhachHang, HDR_BLUE, TXT_DARK, true, true),
-                textCol("HỢP ĐỒNG\n(7)", 108, TheoDoiBaoBiFull::getHopDong, HDR_BLUE, TXT_DARK, true, true),
-                textCol("QUI CÁCH\n(8)", 95, TheoDoiBaoBiFull::getQuiCach, HDR_BLUE, TXT_DARK, true, true),
-                textCol("SIZE\n(9)", 74, TheoDoiBaoBiFull::getSize, HDR_BLUE, TXT_DARK, true, true)
-        ));
+        // === 10 CỘT THÔNG TIN ĐẦU (tạo 2 bộ độc lập cho bảng ghim trái và bảng chính, không bao giờ di chuyển TableColumn/Label graphic qua lại giữa 2 TableView) ===
+        frozenPinnedColumns.addAll(buildFirstTenColumns(true));
+        mainFirstTenColumns.addAll(buildFirstTenColumns(false));
+        for (Label lbl : pinnedHeaderLabels) {
+            lbl.minHeightProperty().bind(syncedHeaderHeight);
+            lbl.prefHeightProperty().bind(syncedHeaderHeight);
+        }
 
         // === CÁC CỘT CUỘN NGANG BÊN PHẢI (APSX → SL Tồn kho Tổng) ===
         TableColumn<DisplayRow, ?> groupDot1 = buildDotGroup("Đợt 1",
@@ -697,9 +714,16 @@ public class TheoDoiBaoBiFullView extends VBox {
                 colTlsx
         ));
 
-        // Đồng bộ lựa chọn dòng 2 chiều giữa bảng ghim trái và bảng cuộn phải
+        // Cài đặt cột cố định 1 lần duy nhất cho từng bảng
+        frozenTable.getColumns().setAll(frozenPinnedColumns);
+        List<TableColumn<DisplayRow, ?>> allMainCols = new ArrayList<>(mainFirstTenColumns.size() + scrollableColumns.size());
+        allMainCols.addAll(mainFirstTenColumns);
+        allMainCols.addAll(scrollableColumns);
+        mainTable.getColumns().setAll(allMainCols);
+
+        // Đồng bộ lựa chọn dòng 2 chiều giữa bảng ghim trái và bảng cuộn phải (chỉ khi đang bật chế độ ghim)
         frozenTable.getSelectionModel().selectedIndexProperty().addListener((obs, oldIdx, newIdx) -> {
-            if (syncingSelection) return;
+            if (syncingSelection || !chkPinColumns.isSelected()) return;
             syncingSelection = true;
             try {
                 int idx = newIdx == null ? -1 : newIdx.intValue();
@@ -713,7 +737,7 @@ public class TheoDoiBaoBiFullView extends VBox {
             }
         });
         mainTable.getSelectionModel().selectedIndexProperty().addListener((obs, oldIdx, newIdx) -> {
-            if (syncingSelection) return;
+            if (syncingSelection || !chkPinColumns.isSelected()) return;
             syncingSelection = true;
             try {
                 int idx = newIdx == null ? -1 : newIdx.intValue();
@@ -731,20 +755,20 @@ public class TheoDoiBaoBiFullView extends VBox {
         frozenBottomSpacer.setStyle("-fx-background-color: #f8fafc;");
         VBox.setVgrow(frozenTable, Priority.ALWAYS);
         frozenWrapper.getChildren().setAll(frozenTable, frozenBottomSpacer);
-        frozenWrapper.setMinWidth(240);
+        frozenWrapper.setMinWidth(200);
 
         setSpacerHeight(mainBottomSpacer, 0);
         mainBottomSpacer.setStyle("-fx-background-color: #f8fafc;");
         VBox.setVgrow(mainTable, Priority.ALWAYS);
         mainWrapper.getChildren().setAll(mainTable, mainBottomSpacer);
-        mainWrapper.setMinWidth(240);
+        mainWrapper.setMinWidth(200);
 
         tableSplitPane.setOrientation(Orientation.HORIZONTAL);
         tableSplitPane.getStylesheets().add(cssUrl);
-        tableSplitPane.getItems().setAll(frozenWrapper, mainWrapper);
-        tableSplitPane.setDividerPositions(0.58);
+        tableSplitPane.setMinWidth(0);
         VBox.setVgrow(tableSplitPane, Priority.ALWAYS);
 
+        tableHostBox.setMinWidth(0);
         tableHostBox.setStyle("-fx-background-color: #ffffff; -fx-background-radius: 10; "
                 + "-fx-border-color: #e2e8f0; -fx-border-radius: 10; -fx-padding: 6;");
         VBox.setVgrow(tableHostBox, Priority.ALWAYS);
@@ -762,7 +786,25 @@ public class TheoDoiBaoBiFullView extends VBox {
         return tableHostBox;
     }
 
+    private List<TableColumn<DisplayRow, ?>> buildFirstTenColumns(boolean forFrozenTable) {
+        return List.of(
+                textCol("TÊN HÀNG\n(1)", 92, TheoDoiBaoBiFull::getTenHang, HDR_BLUE, TXT_DARK, true, forFrozenTable),
+                textCol("N.HIỆU BAO BÌ\n(2)", 112, TheoDoiBaoBiFull::getHieuBaoBi, HDR_BLUE, TXT_DARK, true, forFrozenTable),
+                textCol("MÃ VẬT TƯ\n(3)", 122, TheoDoiBaoBiFull::getMaVatTu, HDR_YELLOW, TXT_DARK, false, forFrozenTable),
+                textCol("TÊN VẬT TƯ\n(4)", 205,
+                        r -> hasMaterial(r) ? r.getTenVatTu() : "(Chưa có vật tư — nhấp đúp hoặc bấm '+ Nhập vật tư HĐ')",
+                        HDR_YELLOW, TXT_DARK, false, forFrozenTable),
+                textCol("ĐVT\n(5)", 48, TheoDoiBaoBiFull::getDvt, HDR_YELLOW, TXT_DARK, false, forFrozenTable),
+                numCol("SL ĐỊNH MỨC", 72, TheoDoiBaoBiFull::getSoLuongTheoDinhMuc, HDR_YELLOW, TXT_DARK, forFrozenTable),
+                textCol("KHÁCH HÀNG\n(6)", 112, TheoDoiBaoBiFull::getKhachHang, HDR_BLUE, TXT_DARK, true, forFrozenTable),
+                textCol("HỢP ĐỒNG\n(7)", 108, TheoDoiBaoBiFull::getHopDong, HDR_BLUE, TXT_DARK, true, forFrozenTable),
+                textCol("QUI CÁCH\n(8)", 95, TheoDoiBaoBiFull::getQuiCach, HDR_BLUE, TXT_DARK, true, forFrozenTable),
+                textCol("SIZE\n(9)", 74, TheoDoiBaoBiFull::getSize, HDR_BLUE, TXT_DARK, true, forFrozenTable)
+        );
+    }
+
     private void configureTable(TableView<DisplayRow> tbl, boolean isFrozenSide, String cssUrl) {
+        tbl.setMinWidth(0);
         tbl.setItems(displayItems);
         tbl.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
         tbl.setFixedCellSize(30);
@@ -773,43 +815,111 @@ public class TheoDoiBaoBiFullView extends VBox {
 
     private void applyPinnedMode(boolean pinned) {
         if (pinned) {
-            mainTable.getColumns().setAll(scrollableColumns);
-            frozenTable.getColumns().setAll(pinnedColumns);
+            tableHostBox.getChildren().clear();
+            for (TableColumn<DisplayRow, ?> col : mainFirstTenColumns) {
+                col.setVisible(false);
+            }
             mainTable.setStyle("-fx-border-color: #64748b; -fx-border-width: 1 1 1 0;");
-            for (Label lbl : pinnedHeaderLabels) {
-                lbl.minHeightProperty().bind(syncedHeaderHeight);
-                lbl.prefHeightProperty().bind(syncedHeaderHeight);
+            if (!frozenWrapper.getChildren().contains(frozenTable)) {
+                frozenWrapper.getChildren().setAll(frozenTable, frozenBottomSpacer);
             }
-            if (!tableSplitPane.getItems().contains(frozenWrapper)) {
-                tableSplitPane.getItems().setAll(frozenWrapper, mainWrapper);
+            if (!mainWrapper.getChildren().contains(mainTable)) {
+                mainWrapper.getChildren().setAll(mainTable, mainBottomSpacer);
             }
+            tableSplitPane.getItems().setAll(frozenWrapper, mainWrapper);
             tableHostBox.getChildren().setAll(tableSplitPane);
             VBox.setVgrow(tableSplitPane, Priority.ALWAYS);
+
+            syncingSelection = true;
+            try {
+                int selIdx = mainTable.getSelectionModel().getSelectedIndex();
+                if (selIdx >= 0 && selIdx < displayItems.size()) {
+                    frozenTable.getSelectionModel().select(selIdx);
+                } else {
+                    frozenTable.getSelectionModel().clearSelection();
+                }
+            } finally {
+                syncingSelection = false;
+            }
+
+            suppressVScrollSync = true;
+            final long gen = ++vScrollSyncGen;
             Platform.runLater(() -> {
-                tableSplitPane.setDividerPositions(0.58);
+                if (gen != vScrollSyncGen) {
+                    return;
+                }
+                tableSplitPane.setDividerPositions(savedDividerPosition);
                 tryBindTableSynchronization();
+                if (syncHeaderHeightsAction != null) {
+                    syncHeaderHeightsAction.run();
+                }
+                if (syncBottomSpacersAction != null) {
+                    syncBottomSpacersAction.run();
+                }
+                try {
+                    mainTable.applyCss();
+                    mainTable.layout();
+                    frozenTable.applyCss();
+                    frozenTable.layout();
+                    forceSyncFrozenToMainExact();
+                } finally {
+                    suppressVScrollSync = false;
+                }
+                frozenTable.refresh();
+                mainTable.refresh();
+                Platform.runLater(() -> {
+                    if (gen == vScrollSyncGen && chkPinColumns.isSelected()) {
+                        forceSyncFrozenToMainExact();
+                    }
+                });
             });
         } else {
-            frozenTable.getColumns().clear();
-            for (Label lbl : pinnedHeaderLabels) {
-                lbl.minHeightProperty().unbind();
-                lbl.prefHeightProperty().unbind();
-                lbl.setMinHeight(56);
-                lbl.setPrefHeight(56);
+            ++vScrollSyncGen;
+            suppressVScrollSync = false;
+            double[] divs = tableSplitPane.getDividerPositions();
+            if (divs != null && divs.length > 0 && divs[0] > 0.1 && divs[0] < 0.9) {
+                savedDividerPosition = divs[0];
             }
-            List<TableColumn<DisplayRow, ?>> allCols = new ArrayList<>(pinnedColumns.size() + scrollableColumns.size());
-            allCols.addAll(pinnedColumns);
-            allCols.addAll(scrollableColumns);
-            mainTable.getColumns().setAll(allCols);
+            tableHostBox.getChildren().clear();
+            tableSplitPane.getItems().clear();
+            setSpacerHeight(frozenBottomSpacer, 0);
+            setSpacerHeight(mainBottomSpacer, 0);
+
+            for (TableColumn<DisplayRow, ?> col : mainFirstTenColumns) {
+                col.setVisible(true);
+            }
             mainTable.setStyle("-fx-border-color: #64748b; -fx-border-width: 1;");
-            tableHostBox.getChildren().setAll(mainTable);
-            VBox.setVgrow(mainTable, Priority.ALWAYS);
+            if (!mainWrapper.getChildren().contains(mainTable)) {
+                mainWrapper.getChildren().setAll(mainTable, mainBottomSpacer);
+            }
+            tableHostBox.getChildren().setAll(mainWrapper);
+            VBox.setVgrow(mainWrapper, Priority.ALWAYS);
+
+            Platform.runLater(() -> {
+                tryBindTableSynchronization();
+                ScrollBar mainHBar = findScrollBar(mainTable, Orientation.HORIZONTAL);
+                if (mainHBar != null) {
+                    mainHBar.setValue(0);
+                    mainHScrollOffset.set(0);
+                }
+                mainTable.refresh();
+            });
         }
         mainTable.refresh();
         frozenTable.refresh();
     }
 
     private void tryBindTableSynchronization() {
+        if (!mainHScrollBound) {
+            ScrollBar mainHBar = findScrollBar(mainTable, Orientation.HORIZONTAL);
+            if (mainHBar != null) {
+                mainHScrollBound = true;
+                mainHScrollOffset.set(Math.max(0.0, mainHBar.getValue()));
+                mainHBar.valueProperty().addListener((obs, o, n) ->
+                        mainHScrollOffset.set(n == null ? 0.0 : Math.max(0.0, n.doubleValue())));
+            }
+        }
+
         if (tablesSynced || !chkPinColumns.isSelected()) {
             return;
         }
@@ -817,28 +927,48 @@ public class TheoDoiBaoBiFullView extends VBox {
         ScrollBar mainVBar = findScrollBar(mainTable, Orientation.VERTICAL);
         ScrollBar frozenHBar = findScrollBar(frozenTable, Orientation.HORIZONTAL);
         ScrollBar mainHBar = findScrollBar(mainTable, Orientation.HORIZONTAL);
+        VirtualFlow<?> frozenFlow = findVirtualFlow(frozenTable);
+        VirtualFlow<?> mainFlow = findVirtualFlow(mainTable);
         Region mainHdr = (Region) mainTable.lookup(".column-header-background");
         Region frozenHdr = (Region) frozenTable.lookup(".column-header-background");
 
-        if (frozenVBar == null || mainVBar == null || mainHdr == null || frozenHdr == null) {
+        if (frozenVBar == null || mainVBar == null || frozenFlow == null || mainFlow == null
+                || mainHdr == null || frozenHdr == null) {
             return;
         }
         tablesSynced = true;
+        boundFrozenFlow = frozenFlow;
+        boundMainFlow = mainFlow;
+        boundFrozenVBar = frozenVBar;
+        boundMainVBar = mainVBar;
 
-        Runnable syncHeaderHeights = () -> {
+        if (frozenHBar != null) {
+            frozenHScrollOffset.set(Math.max(0.0, frozenHBar.getValue()));
+            frozenHBar.valueProperty().addListener((obs, o, n) ->
+                    frozenHScrollOffset.set(n == null ? 0.0 : Math.max(0.0, n.doubleValue())));
+        }
+
+        syncHeaderHeightsAction = () -> {
+            if (!chkPinColumns.isSelected()) return;
             double h = mainHdr.getHeight();
-            if (h > 40 && Math.abs(syncedHeaderHeight.get() - h) > 0.5) {
-                syncedHeaderHeight.set(h);
-                frozenHdr.setMinHeight(h);
-                frozenHdr.setPrefHeight(h);
-                frozenHdr.setMaxHeight(h);
+            if (h > 40) {
+                if (Math.abs(syncedHeaderHeight.get() - h) > 0.5) {
+                    syncedHeaderHeight.set(h);
+                }
+                if (Math.abs(frozenHdr.getPrefHeight() - h) > 0.5) {
+                    frozenHdr.setMinHeight(h);
+                    frozenHdr.setPrefHeight(h);
+                    frozenHdr.setMaxHeight(h);
+                }
             }
         };
-        mainHdr.heightProperty().addListener((obs, o, n) -> syncHeaderHeights.run());
-        syncHeaderHeights.run();
+        mainHdr.heightProperty().addListener((obs, o, n) -> syncHeaderHeightsAction.run());
+        syncHeaderHeightsAction.run();
+
+        syncFrozenVScrollFromMainAction = this::forceSyncFrozenToMainExact;
 
         frozenVBar.valueProperty().addListener((obs, oldV, newV) -> {
-            if (syncingVScroll) return;
+            if (syncingVScroll || suppressVScrollSync || !chkPinColumns.isSelected()) return;
             double v = newV.doubleValue();
             if (Math.abs(mainVBar.getValue() - v) < 1e-6) return;
             syncingVScroll = true;
@@ -849,7 +979,7 @@ public class TheoDoiBaoBiFullView extends VBox {
             }
         });
         mainVBar.valueProperty().addListener((obs, oldV, newV) -> {
-            if (syncingVScroll) return;
+            if (syncingVScroll || suppressVScrollSync || !chkPinColumns.isSelected()) return;
             double v = newV.doubleValue();
             if (Math.abs(frozenVBar.getValue() - v) < 1e-6) return;
             syncingVScroll = true;
@@ -861,17 +991,22 @@ public class TheoDoiBaoBiFullView extends VBox {
         });
 
         if (frozenHBar != null && mainHBar != null) {
-            Runnable syncBottomSpacers = () -> {
+            syncBottomSpacersAction = () -> {
+                if (!chkPinColumns.isSelected()) {
+                    setSpacerHeight(frozenBottomSpacer, 0);
+                    setSpacerHeight(mainBottomSpacer, 0);
+                    return;
+                }
                 double fH = frozenHBar.isVisible() ? frozenHBar.getHeight() : 0.0;
                 double mH = mainHBar.isVisible() ? mainHBar.getHeight() : 0.0;
                 setSpacerHeight(frozenBottomSpacer, Math.max(0.0, mH - fH));
                 setSpacerHeight(mainBottomSpacer, Math.max(0.0, fH - mH));
             };
-            frozenHBar.visibleProperty().addListener((obs, o, n) -> syncBottomSpacers.run());
-            frozenHBar.heightProperty().addListener((obs, o, n) -> syncBottomSpacers.run());
-            mainHBar.visibleProperty().addListener((obs, o, n) -> syncBottomSpacers.run());
-            mainHBar.heightProperty().addListener((obs, o, n) -> syncBottomSpacers.run());
-            syncBottomSpacers.run();
+            frozenHBar.visibleProperty().addListener((obs, o, n) -> syncBottomSpacersAction.run());
+            frozenHBar.heightProperty().addListener((obs, o, n) -> syncBottomSpacersAction.run());
+            mainHBar.visibleProperty().addListener((obs, o, n) -> syncBottomSpacersAction.run());
+            mainHBar.heightProperty().addListener((obs, o, n) -> syncBottomSpacersAction.run());
+            syncBottomSpacersAction.run();
         }
     }
 
@@ -880,6 +1015,85 @@ public class TheoDoiBaoBiFullView extends VBox {
         spacer.setMinHeight(h);
         spacer.setPrefHeight(h);
         spacer.setMaxHeight(h);
+    }
+
+    private static VirtualFlow<?> findVirtualFlow(TableView<?> tbl) {
+        Node node = tbl.lookup(".virtual-flow");
+        return (node instanceof VirtualFlow<?> vf) ? vf : null;
+    }
+
+    /**
+     * Căn chỉnh chính xác đến từng pixel vị trí cuộn dọc của bảng ghim trái theo bảng chính.
+     * Tránh lệch dòng khi số lượng dòng (cellCount) thay đổi đột ngột (bỏ/bật nhóm, thu gọn/mở rộng).
+     */
+    private void forceSyncFrozenToMainExact() {
+        if (!chkPinColumns.isSelected()) {
+            return;
+        }
+        VirtualFlow<?> frozenFlow = boundFrozenFlow != null ? boundFrozenFlow : findVirtualFlow(frozenTable);
+        VirtualFlow<?> mainFlow = boundMainFlow != null ? boundMainFlow : findVirtualFlow(mainTable);
+        if (frozenFlow == null || mainFlow == null) {
+            return;
+        }
+        if (displayItems.isEmpty()) {
+            return;
+        }
+        syncingVScroll = true;
+        try {
+            IndexedCell<?> mainFirst = mainFlow.getFirstVisibleCell();
+            if (mainFirst != null && mainFirst.getIndex() >= 0 && mainFirst.getIndex() < displayItems.size()) {
+                int idx = mainFirst.getIndex();
+                double mainTopY = mainFirst.getLayoutY();
+                frozenFlow.scrollToTop(idx);
+                frozenTable.layout();
+                IndexedCell<?> frozenFirst = frozenFlow.getFirstVisibleCell();
+                if (frozenFirst != null) {
+                    double cellSize = frozenTable.getFixedCellSize() > 0 ? frozenTable.getFixedCellSize() : 30.0;
+                    double delta = (idx - frozenFirst.getIndex()) * cellSize + (frozenFirst.getLayoutY() - mainTopY);
+                    if (Math.abs(delta) > 0.5) {
+                        frozenFlow.scrollPixels(delta);
+                        frozenTable.layout();
+                    }
+                }
+            } else if (boundFrozenVBar != null && boundMainVBar != null) {
+                double v = Math.max(boundFrozenVBar.getMin(), Math.min(boundFrozenVBar.getMax(), boundMainVBar.getValue()));
+                frozenFlow.setPosition(v);
+                boundFrozenVBar.setValue(v);
+            }
+        } finally {
+            syncingVScroll = false;
+        }
+    }
+
+    private void scrollBothTablesToTop(int index) {
+        if (displayItems.isEmpty()) {
+            return;
+        }
+        int clamped = Math.max(0, Math.min(index, displayItems.size() - 1));
+        VirtualFlow<?> mainFlow = boundMainFlow != null ? boundMainFlow : findVirtualFlow(mainTable);
+        VirtualFlow<?> frozenFlow = boundFrozenFlow != null ? boundFrozenFlow : findVirtualFlow(frozenTable);
+        syncingVScroll = true;
+        try {
+            if (mainFlow != null) {
+                mainFlow.scrollToTop(clamped);
+                mainTable.layout();
+            } else {
+                mainTable.scrollTo(clamped);
+            }
+            if (chkPinColumns.isSelected()) {
+                if (frozenFlow != null) {
+                    frozenFlow.scrollToTop(clamped);
+                    frozenTable.layout();
+                } else {
+                    frozenTable.scrollTo(clamped);
+                }
+            }
+        } finally {
+            syncingVScroll = false;
+        }
+        if (chkPinColumns.isSelected()) {
+            forceSyncFrozenToMainExact();
+        }
     }
 
     private static ScrollBar findScrollBar(TableView<?> tbl, Orientation orientation) {
@@ -999,9 +1213,10 @@ public class TheoDoiBaoBiFullView extends VBox {
                 }
             });
 
-            layoutXProperty().addListener((obs, oldX, newX) -> {
-                if (groupBanner.isVisible()) {
-                    double tx = Math.max(0.0, -newX.doubleValue());
+            DoubleProperty hScrollProp = isFrozenSide ? frozenHScrollOffset : mainHScrollOffset;
+            hScrollProp.addListener((obs, oldV, newV) -> {
+                if (groupBanner != null && groupBanner.isVisible()) {
+                    double tx = newV == null ? 0.0 : Math.max(0.0, newV.doubleValue());
                     if (Math.abs(bannerContent.getTranslateX() - tx) > 0.5) {
                         bannerContent.setTranslateX(tx);
                     }
@@ -1077,13 +1292,17 @@ public class TheoDoiBaoBiFullView extends VBox {
                 if (!groupBanner.isVisible()) {
                     groupBanner.setVisible(true);
                 }
-                double tx = Math.max(0.0, -getLayoutX());
+                groupBanner.setMouseTransparent(false);
+                double tx = Math.max(0.0, (isFrozenSide ? frozenHScrollOffset : mainHScrollOffset).get());
                 if (Math.abs(bannerContent.getTranslateX() - tx) > 0.5) {
                     bannerContent.setTranslateX(tx);
                 }
                 groupBanner.resizeRelocate(0, 0, getWidth(), getHeight());
-            } else if (groupBanner != null && groupBanner.isVisible()) {
-                groupBanner.setVisible(false);
+            } else if (groupBanner != null) {
+                if (groupBanner.isVisible()) {
+                    groupBanner.setVisible(false);
+                }
+                groupBanner.setMouseTransparent(true);
             }
         }
 
@@ -1110,13 +1329,15 @@ public class TheoDoiBaoBiFullView extends VBox {
                 if (!groupBanner.isVisible()) {
                     groupBanner.setVisible(true);
                 }
+                groupBanner.setMouseTransparent(false);
                 groupBanner.resizeRelocate(0, 0, getWidth(), getHeight());
-                double tx = Math.max(0.0, -getLayoutX());
+                double tx = Math.max(0.0, (isFrozenSide ? frozenHScrollOffset : mainHScrollOffset).get());
                 if (Math.abs(bannerContent.getTranslateX() - tx) > 0.5) {
                     bannerContent.setTranslateX(tx);
                 }
             } else if (groupBanner.isVisible()) {
                 groupBanner.setVisible(false);
+                groupBanner.setMouseTransparent(true);
             }
         }
     }
@@ -1637,7 +1858,7 @@ public class TheoDoiBaoBiFullView extends VBox {
         }
         collapsedGroups.retainAll(activeKeys);
 
-        rebuildDisplayRows(null);
+        rebuildDisplayRows(null, true);
         Platform.runLater(this::tryBindTableSynchronization);
     }
 
@@ -1660,6 +1881,32 @@ public class TheoDoiBaoBiFullView extends VBox {
     }
 
     private void rebuildDisplayRows(TheoDoiBaoBiFull selectRow) {
+        rebuildDisplayRows(selectRow, false);
+    }
+
+    private void rebuildDisplayRows(TheoDoiBaoBiFull selectRow, boolean resetScrollToTop) {
+        boolean anchorWasAtTop = resetScrollToTop;
+        boolean anchorWasGroupHeader = false;
+        String anchorGroupKey = null;
+        TheoDoiBaoBiFull anchorData = null;
+
+        if (!resetScrollToTop && !displayItems.isEmpty()) {
+            VirtualFlow<?> mainFlow = boundMainFlow != null ? boundMainFlow : findVirtualFlow(mainTable);
+            if (mainFlow != null) {
+                IndexedCell<?> firstCell = mainFlow.getFirstVisibleCell();
+                if (firstCell != null && firstCell.getIndex() >= 0 && firstCell.getIndex() < displayItems.size()) {
+                    if (firstCell.getIndex() == 0 && firstCell.getLayoutY() >= -0.5) {
+                        anchorWasAtTop = true;
+                    } else {
+                        DisplayRow firstRow = displayItems.get(firstCell.getIndex());
+                        anchorWasGroupHeader = firstRow.isGroupHeader();
+                        anchorGroupKey = firstRow.getGroupKey();
+                        anchorData = firstRow.getData();
+                    }
+                }
+            }
+        }
+
         List<DisplayRow> built = new ArrayList<>();
         if (chkGroupByContract.isSelected()) {
             Map<String, List<TheoDoiBaoBiFull>> groups = groupRowsByContractSpec(allDataRows);
@@ -1683,6 +1930,42 @@ public class TheoDoiBaoBiFullView extends VBox {
             }
         }
 
+        int anchorIdx = -1;
+        if (!built.isEmpty()) {
+            if (anchorWasAtTop) {
+                anchorIdx = 0;
+            } else if (anchorData != null || anchorGroupKey != null) {
+                if (chkGroupByContract.isSelected() && anchorWasGroupHeader && anchorGroupKey != null) {
+                    for (int i = 0; i < built.size(); i++) {
+                        DisplayRow dr = built.get(i);
+                        if (dr.isGroupHeader() && Objects.equals(dr.getGroupKey(), anchorGroupKey)) {
+                            anchorIdx = i;
+                            break;
+                        }
+                    }
+                }
+                if (anchorIdx < 0 && anchorData != null) {
+                    for (int i = 0; i < built.size(); i++) {
+                        DisplayRow dr = built.get(i);
+                        if (!dr.isGroupHeader() && sameRowKey(dr.getData(), anchorData)) {
+                            anchorIdx = i;
+                            break;
+                        }
+                    }
+                }
+                if (anchorIdx < 0 && anchorGroupKey != null) {
+                    for (int i = 0; i < built.size(); i++) {
+                        if (Objects.equals(built.get(i).getGroupKey(), anchorGroupKey)) {
+                            anchorIdx = i;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        suppressVScrollSync = true;
+        final long gen = ++vScrollSyncGen;
         displayItems.setAll(built);
         updateSummaryLabel();
 
@@ -1695,6 +1978,34 @@ public class TheoDoiBaoBiFullView extends VBox {
                 }
             }
         }
+
+        final int finalAnchorIdx = anchorIdx;
+        Platform.runLater(() -> {
+            if (gen != vScrollSyncGen) {
+                return;
+            }
+            try {
+                tryBindTableSynchronization();
+                mainTable.applyCss();
+                mainTable.layout();
+                if (chkPinColumns.isSelected()) {
+                    frozenTable.applyCss();
+                    frozenTable.layout();
+                }
+                if (finalAnchorIdx >= 0 && finalAnchorIdx < displayItems.size()) {
+                    scrollBothTablesToTop(finalAnchorIdx);
+                } else if (chkPinColumns.isSelected()) {
+                    forceSyncFrozenToMainExact();
+                }
+            } finally {
+                suppressVScrollSync = false;
+            }
+            Platform.runLater(() -> {
+                if (gen == vScrollSyncGen && chkPinColumns.isSelected()) {
+                    forceSyncFrozenToMainExact();
+                }
+            });
+        });
     }
 
     private void updateSummaryLabel() {

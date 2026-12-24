@@ -105,18 +105,33 @@ class UpdateServiceTest {
     }
 
     @Test
+    void testUpdatesDirectoryIsOutsidePerUserInstallDir() {
+        Path updatesDir = UpdateService.getUpdatesDirectory().toAbsolutePath().normalize();
+        String localAppData = System.getenv("LOCALAPPDATA");
+        if (localAppData != null && !localAppData.isBlank()) {
+            Path defaultInstallDir = Path.of(localAppData, "StapimexBaoBi").toAbsolutePath().normalize();
+            assertFalse(
+                    updatesDir.startsWith(defaultInstallDir),
+                    "Thư mục tải cập nhật không được nằm trong thư mục cài đặt " + defaultInstallDir
+            );
+        }
+    }
+
+    @Test
     void testApplyUpdateScriptFormatting() {
         String script = UpdateService.buildApplyUpdateScript(
                 12345L,
-                "C:\\Users\\Test\\AppData\\Local\\StapimexBaoBi\\updates\\StapimexBaoBi-1.0.1.msi",
+                "C:\\Users\\Test\\.stapimex-baobi\\updates\\StapimexBaoBi-1.0.1.msi",
                 "C:\\Users\\Test\\AppData\\Local\\StapimexBaoBi\\StapimexBaoBi.exe",
-                "C:\\Users\\Test\\AppData\\Local\\StapimexBaoBi\\updates\\update.log",
+                "C:\\Users\\Test\\.stapimex-baobi\\updates\\update.log",
                 "1.0.1"
         );
         assertTrue(script.contains("System.Windows.Forms"));
         assertTrue(script.contains("ProgressBar"));
         assertTrue(script.contains("1.0.1"));
         assertTrue(script.contains("15%"));
+        assertTrue(script.contains("msi-install.log"));
+        assertTrue(script.contains("/L*v"));
         assertFalse(script.contains("15%%"), "Không được còn dấu %% thừa sau String.formatted()");
     }
 }

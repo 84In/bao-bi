@@ -197,11 +197,18 @@ public final class UpdateService {
     }
 
     public static Path getUpdatesDirectory() {
+        // PHẢI nằm ngoài %LOCALAPPDATA%\StapimexBaoBi (thư mục cài đặt mặc định của jpackage --win-per-user-install).
+        // Nếu đặt bên trong thư mục cài đặt, quá trình gỡ bản cũ khi nâng cấp MSI sẽ xóa luôn chính file .msi đang chạy
+        // gây lỗi 1603 (Error 1316) ở lần 1 và 1619 (không tìm thấy gói MSI) ở lần 2.
+        String userHome = System.getProperty("user.home");
+        if (userHome != null && !userHome.isBlank()) {
+            return Paths.get(userHome, ".stapimex-baobi", "updates");
+        }
         String localAppData = System.getenv("LOCALAPPDATA");
         if (localAppData != null && !localAppData.isBlank()) {
-            return Paths.get(localAppData, "StapimexBaoBi", "updates");
+            return Paths.get(localAppData, "StapimexBaoBi-Updater", "updates");
         }
-        return Paths.get(System.getProperty("user.home"), ".stapimex-baobi", "updates");
+        return Paths.get(System.getProperty("java.io.tmpdir"), "StapimexBaoBi-updates");
     }
 
     public static Optional<String> detectPackagedExecutable() {
@@ -481,42 +488,57 @@ public final class UpdateService {
                     Update-Ui 'Bước 1/3: Đang đóng phiên bản cũ...' (15 + [Math]::Min(15, $i))
                     Start-Sleep -Milliseconds 300
                 }
-                Start-Sleep -Milliseconds 400
+                Start-Sleep -Milliseconds 800
 
                 $installer = '%s'
                 $ext = [System.IO.Path]::GetExtension($installer).ToLowerInvariant()
+                $msiLog = Join-Path (Split-Path -Parent $logFile) 'msi-install.log'
                 Write-Log "Chay trinh cai dat: $installer"
                 Update-Ui 'Bước 2/3: Đang cài đặt phiên bản mới...' 35
 
-                if ($ext -eq '.msi') {
-                    $proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$installer`"", '/qn', '/norestart') -PassThru
+                if (-not (Test-Path -LiteralPath $installer)) {
+                    Write-Log "Khong tim thay file cai dat truoc khi chay: $installer"
+                    $exitCode = 1619
                 } else {
-                    $proc = Start-Process -FilePath $installer -PassThru
-                }
+                    if ($ext -eq '.msi') {
+                        Write-Log "MSI log chi tiet: $msiLog"
+                        $msiArgs1 = "/i `"$installer`" /qn /norestart /L*v `"$msiLog`""
+                        $proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs1 -PassThru
+                    } else {
+                        $proc = Start-Process -FilePath $installer -PassThru
+                    }
 
-                $sw = [System.Diagnostics.Stopwatch]::StartNew()
-                while ($proc -and -not $proc.HasExited) {
-                    $sec = [int]$sw.Elapsed.TotalSeconds
-                    $estPct = 35 + [Math]::Min(53, [int]($sec * 3))
-                    Update-Ui "Bước 2/3: Đang cài đặt phiên bản mới... (${sec}s)" $estPct
-                    Start-Sleep -Milliseconds 250
-                }
-
-                $exitCode = if ($proc) { $proc.ExitCode } else { -1 }
-                Write-Log "Ma thoat trinh cai dat (lan 1): $exitCode"
-
-                # Nếu cài đặt per-machine yêu cầu quyền Admin (UAC) thì chạy lại chế độ /passive để Windows hiện UAC
-                if ($ext -eq '.msi' -and $exitCode -ne 0 -and $exitCode -ne 3010) {
-                    Write-Log 'Thu lai voi che do /passive de ho tro nang quyen UAC...'
-                    Update-Ui 'Bước 2/3: Đang cài đặt (xác nhận quyền Windows nếu có)...' 50
-                    $proc2 = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', "`"$installer`"", '/passive', '/norestart') -PassThru
-                    while ($proc2 -and -not $proc2.HasExited) {
-                        $sec2 = [int]$sw.Elapsed.TotalSeconds
-                        Update-Ui "Bước 2/3: Đang cài đặt phiên bản mới... (${sec2}s)" (55 + [Math]::Min(33, $sec2))
+                    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                    while ($proc -and -not $proc.HasExited) {
+                        $sec = [int]$sw.Elapsed.TotalSeconds
+                        $estPct = 35 + [Math]::Min(53, [int]($sec * 3))
+                        Update-Ui "Bước 2/3: Đang cài đặt phiên bản mới... (${sec}s)" $estPct
                         Start-Sleep -Milliseconds 250
                     }
-                    $exitCode = if ($proc2) { $proc2.ExitCode } else { -1 }
-                    Write-Log "Ma thoat trinh cai dat (lan 2): $exitCode"
+
+                    $exitCode = if ($proc) { $proc.ExitCode } else { -1 }
+                    Write-Log "Ma thoat trinh cai dat (lan 1): $exitCode"
+
+                    # Nếu cài đặt per-machine yêu cầu quyền Admin (UAC) thì chạy lại chế độ /passive để Windows hiện UAC
+                    if ($ext -eq '.msi' -and $exitCode -ne 0 -and $exitCode -ne 3010) {
+                        if (-not (Test-Path -LiteralPath $installer)) {
+                            Write-Log "File MSI da bi xoa trong lan cai 1, khong the thu lai: $installer"
+                            $exitCode = 1619
+                        } else {
+                            Start-Sleep -Milliseconds 1000
+                            Write-Log 'Thu lai voi che do /passive de ho tro nang quyen UAC...'
+                            Update-Ui 'Bước 2/3: Đang cài đặt (xác nhận quyền Windows nếu có)...' 50
+                            $msiArgs2 = "/i `"$installer`" /passive /norestart /L*v `"$msiLog`""
+                            $proc2 = Start-Process -FilePath 'msiexec.exe' -ArgumentList $msiArgs2 -PassThru
+                            while ($proc2 -and -not $proc2.HasExited) {
+                                $sec2 = [int]$sw.Elapsed.TotalSeconds
+                                Update-Ui "Bước 2/3: Đang cài đặt phiên bản mới... (${sec2}s)" (55 + [Math]::Min(33, $sec2))
+                                Start-Sleep -Milliseconds 250
+                            }
+                            $exitCode = if ($proc2) { $proc2.ExitCode } else { -1 }
+                            Write-Log "Ma thoat trinh cai dat (lan 2): $exitCode"
+                        }
+                    }
                 }
 
                 if ($exitCode -eq 0 -or $exitCode -eq 3010) {

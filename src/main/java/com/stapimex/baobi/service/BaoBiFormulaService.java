@@ -33,6 +33,10 @@ public class BaoBiFormulaService {
 
         for (TheoDoiBaoBiFull row : rows) {
             String maVT = trimToEmpty(row.getMaVatTu()).toUpperCase(Locale.ROOT);
+            if (row.getIdVatTu() <= 0 && maVT.isEmpty()) {
+                // Hợp đồng chưa gắn vật tư nào: giữ trống các cột tính toán vật tư
+                continue;
+            }
             String dvt = trimToEmpty(row.getDvt()).toLowerCase(Locale.ROOT);
 
             BigDecimal heSoPe = BigDecimal.ZERO;

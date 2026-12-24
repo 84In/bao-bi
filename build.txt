@@ -1,0 +1,4 @@
+Chỉ đóng gói:
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -UpdateSource "\\10.1.0.77\Share\baobi-update"
+Đóng gói và đẩy thẳng bản mới lên thư mục chia sẻ LAN (sau khi tăng <version> trong pom.xml, ví dụ 1.0.1):
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -UpdateSource "\\10.1.0.77\Share\baobi-update" -PublishDir "\\10.1.0.77\Share\baobi-update" -ReleaseNotes "- Mô tả bản cập nhật"

@@ -1,7 +1,11 @@
 package com.stapimex.baobi.view;
 
+import com.stapimex.baobi.dao.TheoDoiBaoBiFullDao;
 import com.stapimex.baobi.model.TheoDoiBaoBiFull;
+import javafx.application.Platform;
 import javafx.beans.InvalidationListener;
+import javafx.beans.property.DoubleProperty;
+import javafx.beans.property.SimpleDoubleProperty;
 import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
@@ -9,12 +13,17 @@ import javafx.collections.ObservableList;
 import javafx.css.PseudoClass;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollBar;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
@@ -26,6 +35,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Popup;
 import javafx.stage.Window;
@@ -38,11 +48,15 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
@@ -51,6 +65,13 @@ public class TheoDoiBaoBiFullView extends VBox {
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DecimalFormat NUM_FMT = new DecimalFormat("#,##0.##");
     private static final PseudoClass THUNG_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass("thung-row");
+    private static final PseudoClass GROUP_HEADER_PSEUDO_CLASS = PseudoClass.getPseudoClass("group-header-row");
+    private static final PseudoClass GROUP_PAUSED_PSEUDO_CLASS = PseudoClass.getPseudoClass("group-paused-row");
+    private static final PseudoClass GROUP_COMPLETED_PSEUDO_CLASS = PseudoClass.getPseudoClass("group-completed-row");
+    private static final PseudoClass PAUSED_DATA_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass("paused-data-row");
+    private static final PseudoClass REPEATED_GROUP_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass("repeated-group-row");
+    private static final PseudoClass EMPTY_MATERIAL_ROW_PSEUDO_CLASS = PseudoClass.getPseudoClass("empty-material-row");
+    private static final PseudoClass EMPTY_COUNT_PSEUDO_CLASS = PseudoClass.getPseudoClass("empty-count");
 
     // Bảng màu header giống ảnh Excel
     private static final String HDR_BLUE   = "#d9effc";
@@ -79,25 +100,116 @@ public class TheoDoiBaoBiFullView extends VBox {
                     ".table-view .column-header.hdr-green { -fx-background-color: #92d050; }" +
                     ".table-view .column-header.hdr-mint { -fx-background-color: #e2efda; }" +
                     ".table-view .column-header.hdr-white { -fx-background-color: #ffffff; }" +
-                    ".table-view .column-header > .label {" +
-                    "    -fx-padding: 0;" +
+                    ".table-view .column-header > .label { -fx-padding: 0; }" +
+                    ".table-view .show-hide-columns-button { -fx-background-color: #e2e8f0; }" +
+                    ".frozen-table .scroll-bar:vertical {" +
+                    "    -fx-pref-width: 0; -fx-min-width: 0; -fx-max-width: 0; -fx-opacity: 0; -fx-padding: 0;" +
                     "}" +
-                    ".table-view .show-hide-columns-button {" +
-                    "    -fx-background-color: #e2e8f0;" +
+                    ".frozen-table .scroll-bar:vertical .increment-button," +
+                    ".frozen-table .scroll-bar:vertical .decrement-button {" +
+                    "    -fx-padding: 0; -fx-pref-width: 0; -fx-pref-height: 0;" +
+                    "}" +
+                    ".split-pane { -fx-padding: 0; -fx-background-color: transparent; }" +
+                    ".split-pane > .split-pane-divider {" +
+                    "    -fx-padding: 0 2 0 2; -fx-background-color: #0284c7; -fx-cursor: h-resize;" +
                     "}" +
                     ".table-view .table-cell {" +
                     "    -fx-background-color: transparent;" +
                     "    -fx-border-color: #cbd5e1;" +
                     "    -fx-border-width: 0 0.5 0.5 0;" +
                     "}" +
-                    ".table-view .table-cell:empty {" +
+                    ".table-view .table-cell:empty { -fx-border-color: transparent; }" +
+                    ".table-view .table-cell.num-cell { -fx-alignment: CENTER-RIGHT; }" +
+                    ".table-view .table-cell.date-cell { -fx-alignment: CENTER; }" +
+                    // === GROUP HEADER ROW (pure CSS nền liền mạch cho cả bảng phải không cần overlay!) ===
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row," +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:odd:group-header-row {" +
+                    "    -color-cell-bg: #e0f2fe;" +
+                    "    -color-cell-bg-odd: #e0f2fe;" +
+                    "    -fx-background-color: #0284c7, #93c5fd, #e0f2fe;" +
+                    "    -fx-background-insets: 0, 1.5 0 0 0, 1.5 0 1 0;" +
+                    "    -fx-cursor: hand;" +
+                    "}" +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row:hover," +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row:selected {" +
+                    "    -fx-background-color: #0284c7, #60a5fa, #bae6fd;" +
+                    "    -fx-background-insets: 0, 1.5 0 0 0, 1.5 0 1 0;" +
+                    "}" +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row > .table-cell {" +
                     "    -fx-border-color: transparent;" +
                     "}" +
-                    ".table-view .table-cell.num-cell {" +
-                    "    -fx-alignment: CENTER-RIGHT;" +
+                    // Tạm ngưng (vàng hổ phách nổi bật)
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row:group-paused-row," +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:odd:group-header-row:group-paused-row {" +
+                    "    -color-cell-bg: #fef3c7;" +
+                    "    -color-cell-bg-odd: #fef3c7;" +
+                    "    -fx-background-color: #d97706, #f59e0b, #fef3c7;" +
+                    "    -fx-background-insets: 0, 2 0 0 0, 2 0 1.5 0;" +
                     "}" +
-                    ".table-view .table-cell.date-cell {" +
-                    "    -fx-alignment: CENTER;" +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row:group-paused-row:hover," +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row:group-paused-row:selected {" +
+                    "    -fx-background-color: #b45309, #d97706, #fde68a;" +
+                    "    -fx-background-insets: 0, 2 0 0 0, 2 0 1.5 0;" +
+                    "}" +
+                    // Đã hoàn thành (xanh lá)
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row:group-completed-row," +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:odd:group-header-row:group-completed-row {" +
+                    "    -color-cell-bg: #dcfce7;" +
+                    "    -color-cell-bg-odd: #dcfce7;" +
+                    "    -fx-background-color: #16a34a, #86efac, #dcfce7;" +
+                    "    -fx-background-insets: 0, 1.5 0 0 0, 1.5 0 1 0;" +
+                    "}" +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row:group-completed-row:hover," +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:group-header-row:group-completed-row:selected {" +
+                    "    -fx-background-color: #15803d, #4ade80, #bbf7d0;" +
+                    "    -fx-background-insets: 0, 1.5 0 0 0, 1.5 0 1 0;" +
+                    "}" +
+                    // === GROUP BANNER OVERLAY (chỉ gắn chữ trên bảng trái, style 100% qua CSS không gọi setStyle lúc cuộn) ===
+                    ".group-banner-pane { -fx-background-color: transparent; }" +
+                    ".group-toggle { -fx-text-fill: #0369a1; -fx-font-size: 11px; -fx-font-weight: bold; }" +
+                    ".table-row-cell:group-paused-row .group-toggle { -fx-text-fill: #b45309; }" +
+                    ".table-row-cell:group-completed-row .group-toggle { -fx-text-fill: #15803d; }" +
+                    ".group-hd-pill {" +
+                    "    -fx-background-color: #0369a1; -fx-text-fill: #ffffff;" +
+                    "    -fx-font-weight: bold; -fx-font-size: 11.5px; -fx-padding: 2 8; -fx-background-radius: 4;" +
+                    "}" +
+                    ".table-row-cell:group-paused-row .group-hd-pill { -fx-background-color: #d97706; }" +
+                    ".table-row-cell:group-completed-row .group-hd-pill { -fx-background-color: #15803d; }" +
+                    ".group-kh-lbl { -fx-text-fill: #0f172a; -fx-font-weight: bold; -fx-font-size: 12px; }" +
+                    ".group-hang-lbl { -fx-text-fill: #0c4a6e; -fx-font-weight: bold; -fx-font-size: 12px; }" +
+                    ".group-brand-pill {" +
+                    "    -fx-background-color: #f3e8ff; -fx-text-fill: #6b21a8;" +
+                    "    -fx-border-color: #d8b4fe; -fx-border-radius: 4; -fx-background-radius: 4;" +
+                    "    -fx-font-weight: bold; -fx-font-size: 11px; -fx-padding: 1 7;" +
+                    "}" +
+                    ".group-qc-lbl { -fx-text-fill: #334155; -fx-font-size: 12px; }" +
+                    ".group-size-lbl { -fx-text-fill: #1e293b; -fx-font-weight: bold; -fx-font-size: 12px; }" +
+                    ".group-dot { -fx-text-fill: #64748b; -fx-font-weight: bold; }" +
+                    ".group-count-pill {" +
+                    "    -fx-background-color: #ffffff; -fx-text-fill: #0369a1;" +
+                    "    -fx-border-color: #38bdf8; -fx-border-radius: 10; -fx-background-radius: 10;" +
+                    "    -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 1 8;" +
+                    "}" +
+                    ".group-count-pill:empty-count {" +
+                    "    -fx-background-color: #fef3c7; -fx-text-fill: #92400e; -fx-border-color: #f59e0b;" +
+                    "}" +
+                    ".group-status-badge {" +
+                    "    -fx-text-fill: #ffffff; -fx-border-radius: 10; -fx-background-radius: 10;" +
+                    "    -fx-font-size: 10.5px; -fx-font-weight: bold; -fx-padding: 1 8;" +
+                    "}" +
+                    ".table-row-cell:group-paused-row .group-status-badge {" +
+                    "    -fx-background-color: #d97706; -fx-border-color: #b45309;" +
+                    "}" +
+                    ".table-row-cell:group-completed-row .group-status-badge {" +
+                    "    -fx-background-color: #16a34a; -fx-border-color: #15803d;" +
+                    "}" +
+                    // === DATA ROW STYLES ===
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:paused-data-row," +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:odd:paused-data-row {" +
+                    "    -color-cell-bg: #fffbeb;" +
+                    "    -color-cell-bg-odd: #fffbeb;" +
+                    "    -fx-background-color: -color-cell-border, #fffbeb;" +
+                    "    -fx-background-insets: 0, 0 0 1 0;" +
                     "}" +
                     ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:thung-row," +
                     ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:odd:thung-row {" +
@@ -107,8 +219,7 @@ public class TheoDoiBaoBiFullView extends VBox {
                     "    -fx-background-insets: 0, 0 0 1 0;" +
                     "}" +
                     ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:thung-row > .table-cell {" +
-                    "    -fx-background-color: transparent;" +
-                    "    -fx-text-fill: #0f172a;" +
+                    "    -fx-background-color: transparent; -fx-text-fill: #0f172a;" +
                     "}" +
                     ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:thung-row:hover {" +
                     "    -fx-background-color: -color-cell-border, #fb923c;" +
@@ -119,10 +230,129 @@ public class TheoDoiBaoBiFullView extends VBox {
                     "}" +
                     ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:thung-row:selected > .table-cell," +
                     ".table-view:focused > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:thung-row:selected > .table-cell {" +
-                    "    -fx-background-color: transparent;" +
-                    "    -fx-text-fill: #0f172a;" +
+                    "    -fx-background-color: transparent; -fx-text-fill: #0f172a;" +
+                    "}" +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:repeated-group-row > .table-cell.group-key-cell {" +
+                    "    -fx-text-fill: #64748b;" +
+                    "}" +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:thung-row:repeated-group-row > .table-cell.group-key-cell {" +
+                    "    -fx-text-fill: #475569;" +
+                    "}" +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:empty-material-row," +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:odd:empty-material-row {" +
+                    "    -color-cell-bg: #fffbeb;" +
+                    "    -color-cell-bg-odd: #fffbeb;" +
+                    "    -fx-background-color: -color-cell-border, #fffbeb;" +
+                    "    -fx-background-insets: 0, 0 0 1 0;" +
+                    "}" +
+                    ".table-view > .virtual-flow > .clipped-container > .sheet > .table-row-cell:filled:empty-material-row > .table-cell {" +
+                    "    -fx-text-fill: #92400e; -fx-font-style: italic;" +
                     "}"
     ).getBytes(StandardCharsets.UTF_8));
+
+    /**
+     * Dòng hiển thị trong bảng: có thể là dòng tiêu đề nhóm hoặc dòng vật tư chi tiết.
+     */
+    public static final class DisplayRow {
+        private final boolean groupHeader;
+        private final String groupKey;
+        private final String hopDong;
+        private final String khachHang;
+        private final String tenHang;
+        private final String hieuBaoBi;
+        private final String quiCach;
+        private final String size;
+        private final String trangThai;
+        private final int materialCount;
+        private final boolean expanded;
+        private final boolean firstInGroup;
+        private final TheoDoiBaoBiFull data;
+
+        private DisplayRow(
+                boolean groupHeader,
+                String groupKey,
+                String hopDong,
+                String khachHang,
+                String tenHang,
+                String hieuBaoBi,
+                String quiCach,
+                String size,
+                String trangThai,
+                int materialCount,
+                boolean expanded,
+                boolean firstInGroup,
+                TheoDoiBaoBiFull data
+        ) {
+            this.groupHeader = groupHeader;
+            this.groupKey = groupKey;
+            this.hopDong = hopDong;
+            this.khachHang = khachHang;
+            this.tenHang = tenHang;
+            this.hieuBaoBi = hieuBaoBi;
+            this.quiCach = quiCach;
+            this.size = size;
+            this.trangThai = trangThai;
+            this.materialCount = materialCount;
+            this.expanded = expanded;
+            this.firstInGroup = firstInGroup;
+            this.data = data;
+        }
+
+        public static DisplayRow groupHeader(
+                String groupKey,
+                TheoDoiBaoBiFull representative,
+                int materialCount,
+                boolean expanded
+        ) {
+            return new DisplayRow(
+                    true,
+                    groupKey,
+                    trimSafe(representative.getHopDong()),
+                    trimSafe(representative.getKhachHang()),
+                    trimSafe(representative.getTenHang()),
+                    trimSafe(representative.getHieuBaoBi()),
+                    trimSafe(representative.getQuiCach()),
+                    trimSafe(representative.getSize()),
+                    trimSafe(representative.getTrangThai()),
+                    materialCount,
+                    expanded,
+                    false,
+                    representative
+            );
+        }
+
+        public static DisplayRow dataRow(String groupKey, TheoDoiBaoBiFull data, boolean firstInGroup) {
+            return new DisplayRow(
+                    false,
+                    groupKey,
+                    trimSafe(data.getHopDong()),
+                    trimSafe(data.getKhachHang()),
+                    trimSafe(data.getTenHang()),
+                    trimSafe(data.getHieuBaoBi()),
+                    trimSafe(data.getQuiCach()),
+                    trimSafe(data.getSize()),
+                    trimSafe(data.getTrangThai()),
+                    hasMaterial(data) ? 1 : 0,
+                    true,
+                    firstInGroup,
+                    data
+            );
+        }
+
+        public boolean isGroupHeader() { return groupHeader; }
+        public String getGroupKey() { return groupKey; }
+        public String getHopDong() { return hopDong; }
+        public String getKhachHang() { return khachHang; }
+        public String getTenHang() { return tenHang; }
+        public String getHieuBaoBi() { return hieuBaoBi; }
+        public String getQuiCach() { return quiCach; }
+        public String getSize() { return size; }
+        public String getTrangThai() { return trangThai; }
+        public int getMaterialCount() { return materialCount; }
+        public boolean isExpanded() { return expanded; }
+        public boolean isFirstInGroup() { return firstInGroup; }
+        public TheoDoiBaoBiFull getData() { return data; }
+    }
 
     private final TextField txtKeyword = new TextField();
     private final ComboBox<String> cbKhachHang = new ComboBox<>();
@@ -134,11 +364,36 @@ public class TheoDoiBaoBiFullView extends VBox {
     private final Button btnDoiMaVatTu = new Button("🔄 Đổi mã VT");
     private final Button btnChuyenHd = new Button("🔀 Chuyển HĐ");
     private final Button btnExportCsv = new Button("Xuất CSV");
+    private final CheckBox chkGroupByContract = new CheckBox("Nhóm theo HĐ");
+    private final CheckBox chkPinColumns = new CheckBox("📌 Ghim 10 cột");
+    private final Button btnExpandAll = new Button("Mở hết");
+    private final Button btnCollapseAll = new Button("Thu gọn hết");
     private final Label lblSummary = new Label("0 dòng");
 
-    private final TableView<TheoDoiBaoBiFull> table = new TableView<>();
-    private final ObservableList<TheoDoiBaoBiFull> items = FXCollections.observableArrayList();
-    private TableColumn<TheoDoiBaoBiFull, BigDecimal> colTlsx;
+    private final TableView<DisplayRow> frozenTable = new TableView<>();
+    private final TableView<DisplayRow> mainTable = new TableView<>();
+    private final SplitPane tableSplitPane = new SplitPane();
+    private final VBox tableHostBox = new VBox();
+    private final Region frozenBottomSpacer = new Region();
+    private final Region mainBottomSpacer = new Region();
+    private final VBox frozenWrapper = new VBox();
+    private final VBox mainWrapper = new VBox();
+
+    private final List<TableColumn<DisplayRow, ?>> pinnedColumns = new ArrayList<>();
+    private final List<TableColumn<DisplayRow, ?>> scrollableColumns = new ArrayList<>();
+    private final List<Label> pinnedHeaderLabels = new ArrayList<>();
+    private final DoubleProperty syncedHeaderHeight = new SimpleDoubleProperty(118);
+
+    private boolean tablesSynced = false;
+    private boolean syncingVScroll = false;
+    private boolean syncingSelection = false;
+
+    private final ObservableList<DisplayRow> displayItems = FXCollections.observableArrayList();
+    private final List<TheoDoiBaoBiFull> allDataRows = new ArrayList<>();
+    private final Set<String> collapsedGroups = new HashSet<>();
+    private int currentGroupCount = 0;
+
+    private TableColumn<DisplayRow, BigDecimal> colTlsx;
     private BiConsumer<Integer, TheoDoiBaoBiFull> onRowDoubleClick;
 
     private final Popup keywordPopup = new Popup();
@@ -157,10 +412,45 @@ public class TheoDoiBaoBiFullView extends VBox {
     }
 
     /**
-     * Xác định dòng theo dõi bao bì có vật tư là Thùng (tô màu nổi bật).
-     * Khớp theo tên vật tư bắt đầu bằng "Thùng"/"Thung"/"Thïng" hoặc mã vật tư bắt đầu bằng "VBBTH" / bằng "THÙNG".
-     * Loại trừ các vật tư phụ như Decal dán thùng, Nhãn thùng, Dây đánh thùng, Keo dán thùng, Trụ thùng...
+     * Khóa gom nhóm theo 6 trường: Hợp đồng - Tên khách hàng - Tên hàng - Nhãn hiệu bao bì - Qui cách - Size.
      */
+    public static String buildGroupKey(TheoDoiBaoBiFull row) {
+        if (row == null) {
+            return "";
+        }
+        return normalizeKeyPart(row.getHopDong()) + "|"
+                + normalizeKeyPart(row.getKhachHang()) + "|"
+                + normalizeKeyPart(row.getTenHang()) + "|"
+                + normalizeKeyPart(row.getHieuBaoBi()) + "|"
+                + normalizeKeyPart(row.getQuiCach()) + "|"
+                + normalizeKeyPart(row.getSize());
+    }
+
+    public static Map<String, List<TheoDoiBaoBiFull>> groupRowsByContractSpec(List<TheoDoiBaoBiFull> rows) {
+        Map<String, List<TheoDoiBaoBiFull>> groups = new LinkedHashMap<>();
+        if (rows == null || rows.isEmpty()) {
+            return groups;
+        }
+        for (TheoDoiBaoBiFull row : rows) {
+            if (row == null) continue;
+            String key = buildGroupKey(row);
+            groups.computeIfAbsent(key, k -> new ArrayList<>()).add(row);
+        }
+        return groups;
+    }
+
+    private static String normalizeKeyPart(String s) {
+        return s == null ? "" : s.trim().toUpperCase(Locale.ROOT);
+    }
+
+    public static boolean hasMaterial(TheoDoiBaoBiFull row) {
+        if (row == null) {
+            return false;
+        }
+        return row.getIdVatTu() > 0
+                || (row.getMaVatTu() != null && !row.getMaVatTu().isBlank());
+    }
+
     public static boolean isVatTuThung(TheoDoiBaoBiFull row) {
         if (row == null) {
             return false;
@@ -192,10 +482,10 @@ public class TheoDoiBaoBiFullView extends VBox {
         cbKhachHang.setMinWidth(150);
         cbKhachHang.setPrefWidth(190);
 
-        cbTrangThai.getItems().add("Tất cả");
-        cbTrangThai.setValue("Tất cả");
-        cbTrangThai.setMinWidth(135);
-        cbTrangThai.setPrefWidth(155);
+        cbTrangThai.getItems().addAll(TheoDoiBaoBiFullDao.FILTER_CHUA_HOAN_THANH, "Tất cả");
+        cbTrangThai.setValue(TheoDoiBaoBiFullDao.FILTER_CHUA_HOAN_THANH);
+        cbTrangThai.setMinWidth(175);
+        cbTrangThai.setPrefWidth(195);
 
         cbLimit.getItems().addAll(0, 500, 1000, 200);
         cbLimit.setValue(0);
@@ -239,6 +529,39 @@ public class TheoDoiBaoBiFullView extends VBox {
         btnExportCsv.setMinWidth(Region.USE_PREF_SIZE);
         btnExportCsv.setStyle("-fx-padding: 6 12; -fx-cursor: hand;");
 
+        chkGroupByContract.setSelected(true);
+        chkGroupByContract.setMinWidth(Region.USE_PREF_SIZE);
+        chkGroupByContract.setStyle("-fx-font-weight: bold; -fx-text-fill: #0369a1; -fx-font-size: 12px;");
+        chkGroupByContract.setTooltip(new Tooltip("Nhóm các vật tư theo Hợp đồng - Khách hàng - Tên hàng - Nhãn hiệu BB - Qui cách - Size"));
+        chkGroupByContract.selectedProperty().addListener((obs, oldV, grouped) -> {
+            btnExpandAll.setDisable(!grouped);
+            btnCollapseAll.setDisable(!grouped);
+            rebuildDisplayRows(null);
+        });
+
+        chkPinColumns.setSelected(true);
+        chkPinColumns.setMinWidth(Region.USE_PREF_SIZE);
+        chkPinColumns.setStyle("-fx-font-weight: bold; -fx-text-fill: #0f766e; -fx-font-size: 12px;");
+        chkPinColumns.setTooltip(new Tooltip("Ghim cố định 10 cột thông tin đầu (Tên hàng → Size) khi cuộn ngang sang phải. Kéo vạch xanh giữa bảng để chỉnh độ rộng."));
+        chkPinColumns.selectedProperty().addListener((obs, oldV, pinned) -> applyPinnedMode(pinned));
+
+        btnExpandAll.setMinWidth(Region.USE_PREF_SIZE);
+        btnExpandAll.setStyle("-fx-padding: 5 10; -fx-font-size: 11.5px; -fx-cursor: hand;");
+        btnExpandAll.setOnAction(e -> {
+            collapsedGroups.clear();
+            rebuildDisplayRows(null);
+        });
+
+        btnCollapseAll.setMinWidth(Region.USE_PREF_SIZE);
+        btnCollapseAll.setStyle("-fx-padding: 5 10; -fx-font-size: 11.5px; -fx-cursor: hand;");
+        btnCollapseAll.setOnAction(e -> {
+            collapsedGroups.clear();
+            for (TheoDoiBaoBiFull row : allDataRows) {
+                collapsedGroups.add(buildGroupKey(row));
+            }
+            rebuildDisplayRows(null);
+        });
+
         lblSummary.setMinWidth(Region.USE_PREF_SIZE);
         lblSummary.setStyle("-fx-font-weight: bold; -fx-text-fill: #0f172a; "
                 + "-fx-background-color: #f1f5f9; -fx-padding: 5 12; -fx-background-radius: 14; "
@@ -255,6 +578,10 @@ public class TheoDoiBaoBiFullView extends VBox {
                 btnDoiMaVatTu,
                 btnChuyenHd,
                 btnExportCsv,
+                chkGroupByContract,
+                chkPinColumns,
+                btnExpandAll,
+                btnCollapseAll,
                 spacer,
                 lblSummary
         );
@@ -292,42 +619,45 @@ public class TheoDoiBaoBiFullView extends VBox {
 
     @SuppressWarnings("unchecked")
     private VBox buildTableContainer() {
-        table.setItems(items);
-        table.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
-        table.setFixedCellSize(28);
-        table.setPlaceholder(new Label("Chưa có dữ liệu theo dõi."));
-        table.setStyle("-fx-border-color: #64748b; -fx-border-width: 1;");
-        table.getStylesheets().add("data:text/css;base64," + TABLE_CSS);
+        String cssUrl = "data:text/css;base64," + TABLE_CSS;
 
-        table.setRowFactory(tv -> {
-            TableRow<TheoDoiBaoBiFull> row = new TableRow<>() {
-                @Override
-                protected void updateItem(TheoDoiBaoBiFull item, boolean empty) {
-                    super.updateItem(item, empty);
-                    pseudoClassStateChanged(THUNG_ROW_PSEUDO_CLASS, !empty && isVatTuThung(item));
-                }
-            };
-            row.setOnMouseClicked(e -> {
-                if (e.getClickCount() == 2 && !row.isEmpty() && onRowDoubleClick != null) {
-                    onRowDoubleClick.accept(row.getIndex(), row.getItem());
-                }
-            });
-            return row;
-        });
+        configureTable(frozenTable, true, cssUrl);
+        frozenTable.getStyleClass().add("frozen-table");
+        frozenTable.setStyle("-fx-border-color: #64748b; -fx-border-width: 1 0 1 1;");
 
-        TableColumn<TheoDoiBaoBiFull, ?> groupDot1 = buildDotGroup("Đợt 1",
-                textCol("NGÀY", 95, TheoDoiBaoBiFull::getDot1Ngay, HDR_BLUE, TXT_DARK),
-                numCol("SỐ LƯỢNG", 95, TheoDoiBaoBiFull::getDot1SoLuong, HDR_BLUE, TXT_DARK));
+        configureTable(mainTable, false, cssUrl);
+        mainTable.setStyle("-fx-border-color: #64748b; -fx-border-width: 1 1 1 0;");
 
-        TableColumn<TheoDoiBaoBiFull, ?> groupDot2 = buildDotGroup("Đợt 2",
-                textCol("NGÀY", 95, TheoDoiBaoBiFull::getDot2Ngay, HDR_BLUE, TXT_DARK),
-                numCol("SỐ LƯỢNG", 95, TheoDoiBaoBiFull::getDot2SoLuong, HDR_BLUE, TXT_DARK));
+        // === 10 CỘT GHIM CỐ ĐỊNH BÊN TRÁI (Tên hàng → Size) ===
+        pinnedColumns.addAll(List.of(
+                textCol("TÊN HÀNG\n(1)", 92, TheoDoiBaoBiFull::getTenHang, HDR_BLUE, TXT_DARK, true, true),
+                textCol("N.HIỆU BAO BÌ\n(2)", 112, TheoDoiBaoBiFull::getHieuBaoBi, HDR_BLUE, TXT_DARK, true, true),
+                textCol("MÃ VẬT TƯ\n(3)", 122, TheoDoiBaoBiFull::getMaVatTu, HDR_YELLOW, TXT_DARK, false, true),
+                textCol("TÊN VẬT TƯ\n(4)", 205,
+                        r -> hasMaterial(r) ? r.getTenVatTu() : "(Chưa có vật tư — nhấp đúp hoặc bấm '+ Nhập vật tư HĐ')",
+                        HDR_YELLOW, TXT_DARK, false, true),
+                textCol("ĐVT\n(5)", 48, TheoDoiBaoBiFull::getDvt, HDR_YELLOW, TXT_DARK, false, true),
+                numCol("SL ĐỊNH MỨC", 72, TheoDoiBaoBiFull::getSoLuongTheoDinhMuc, HDR_YELLOW, TXT_DARK, true),
+                textCol("KHÁCH HÀNG\n(6)", 112, TheoDoiBaoBiFull::getKhachHang, HDR_BLUE, TXT_DARK, true, true),
+                textCol("HỢP ĐỒNG\n(7)", 108, TheoDoiBaoBiFull::getHopDong, HDR_BLUE, TXT_DARK, true, true),
+                textCol("QUI CÁCH\n(8)", 95, TheoDoiBaoBiFull::getQuiCach, HDR_BLUE, TXT_DARK, true, true),
+                textCol("SIZE\n(9)", 74, TheoDoiBaoBiFull::getSize, HDR_BLUE, TXT_DARK, true, true)
+        ));
 
-        TableColumn<TheoDoiBaoBiFull, ?> groupDot3 = buildDotGroup("Đợt 3",
-                textCol("NGÀY", 95, TheoDoiBaoBiFull::getDot3Ngay, HDR_BLUE, TXT_DARK),
-                numCol("SỐ LƯỢNG", 95, TheoDoiBaoBiFull::getDot3SoLuong, HDR_BLUE, TXT_DARK));
+        // === CÁC CỘT CUỘN NGANG BÊN PHẢI (APSX → SL Tồn kho Tổng) ===
+        TableColumn<DisplayRow, ?> groupDot1 = buildDotGroup("Đợt 1",
+                textCol("NGÀY", 95, TheoDoiBaoBiFull::getDot1Ngay, HDR_BLUE, TXT_DARK, false, false),
+                numCol("SỐ LƯỢNG", 95, TheoDoiBaoBiFull::getDot1SoLuong, HDR_BLUE, TXT_DARK, false));
 
-        TableColumn<TheoDoiBaoBiFull, ?> groupNgayHd = new TableColumn<>();
+        TableColumn<DisplayRow, ?> groupDot2 = buildDotGroup("Đợt 2",
+                textCol("NGÀY", 95, TheoDoiBaoBiFull::getDot2Ngay, HDR_BLUE, TXT_DARK, false, false),
+                numCol("SỐ LƯỢNG", 95, TheoDoiBaoBiFull::getDot2SoLuong, HDR_BLUE, TXT_DARK, false));
+
+        TableColumn<DisplayRow, ?> groupDot3 = buildDotGroup("Đợt 3",
+                textCol("NGÀY", 95, TheoDoiBaoBiFull::getDot3Ngay, HDR_BLUE, TXT_DARK, false, false),
+                numCol("SỐ LƯỢNG", 95, TheoDoiBaoBiFull::getDot3SoLuong, HDR_BLUE, TXT_DARK, false));
+
+        TableColumn<DisplayRow, ?> groupNgayHd = new TableColumn<>();
         groupNgayHd.getStyleClass().add("hdr-blue");
         Label grpNgayHdr = headerLabel("NGÀY CÓ BAO BÌ THEO THÔNG TIN HỢP ĐỒNG\n(13)", HDR_BLUE, TXT_DARK, 570, 32);
         grpNgayHdr.prefWidthProperty().bind(
@@ -336,61 +666,481 @@ public class TheoDoiBaoBiFullView extends VBox {
         groupNgayHd.setGraphic(grpNgayHdr);
         groupNgayHd.getColumns().addAll(List.of(groupDot1, groupDot2, groupDot3));
 
-        colTlsx = numCol("TLSX\n(ẩn)", 100, TheoDoiBaoBiFull::getTlsx, HDR_BLUE, TXT_DARK);
+        colTlsx = numCol("TLSX\n(ẩn)", 100, TheoDoiBaoBiFull::getTlsx, HDR_BLUE, TXT_DARK, false);
         colTlsx.setVisible(false);
 
-        table.getColumns().addAll(
-                textCol("TÊN HÀNG\n(1)", 100, TheoDoiBaoBiFull::getTenHang, HDR_BLUE, TXT_DARK),
-                textCol("N.HIỆU BAO BÌ\n(2)", 130, TheoDoiBaoBiFull::getHieuBaoBi, HDR_BLUE, TXT_DARK),
-                textCol("MÃ VẬT TƯ\n(3)", 135, TheoDoiBaoBiFull::getMaVatTu, HDR_YELLOW, TXT_DARK),
-                textCol("TÊN VẬT TƯ\n(4)", 240, TheoDoiBaoBiFull::getTenVatTu, HDR_YELLOW, TXT_DARK),
-                textCol("ĐVT\n(5)", 55, TheoDoiBaoBiFull::getDvt, HDR_YELLOW, TXT_DARK),
-                numCol("SL ĐỊNH MỨC", 80, TheoDoiBaoBiFull::getSoLuongTheoDinhMuc, HDR_YELLOW, TXT_DARK),
-                textCol("KHÁCH HÀNG\n(6)", 130, TheoDoiBaoBiFull::getKhachHang, HDR_BLUE, TXT_DARK),
-                textCol("HỢP ĐỒNG\n(7)", 125, TheoDoiBaoBiFull::getHopDong, HDR_BLUE, TXT_DARK),
-                textCol("QUI CÁCH\n(8)", 115, TheoDoiBaoBiFull::getQuiCach, HDR_BLUE, TXT_DARK),
-                textCol("SIZE\n(9)", 90, TheoDoiBaoBiFull::getSize, HDR_BLUE, TXT_DARK),
-                numCol("APSX\n(10)", 95, TheoDoiBaoBiFull::getApsx, HDR_BLUE, TXT_DARK),
-                numCol("SỐ LƯỢNG\nLÃNH THEO HĐ\n(12)", 120, TheoDoiBaoBiFull::getSoLuongLanhTheoHd, HDR_YELLOW, TXT_DARK),
+        scrollableColumns.addAll(List.of(
+                numCol("APSX\n(10)", 95, TheoDoiBaoBiFull::getApsx, HDR_BLUE, TXT_DARK, false),
+                numCol("SỐ LƯỢNG\nLÃNH THEO HĐ\n(12)", 120, TheoDoiBaoBiFull::getSoLuongLanhTheoHd, HDR_YELLOW, TXT_DARK, false),
                 groupNgayHd,
-                numCol("TỒN/ RÀ\nKIỂM\n(14)", 105, TheoDoiBaoBiFull::getTonRaKiem, HDR_GREEN, TXT_RED),
-                numCol("NHẬP\n(15)", 95, TheoDoiBaoBiFull::getNhap, HDR_GREEN, TXT_RED),
-                numCol("XUẤT\n(16)", 95, TheoDoiBaoBiFull::getXuat, HDR_GREEN, TXT_RED),
-                numCol("SL Chuyển\nAn Phú\n(17)", 115, TheoDoiBaoBiFull::getSlChuyenAnPhu, HDR_WHITE, TXT_DARK),
-                numCol("SL cần bao\ngói thêm\n(18)=(12)-(16)", 135, TheoDoiBaoBiFull::getSlThungCanBaoGoiThem, HDR_YELLOW, TXT_RED),
-                numCol("SL cần nhận\nthêm\n(19)=(12)-(14)-(15)-(17)", 150, TheoDoiBaoBiFull::getSlThungCanNhanThem, HDR_WHITE, TXT_RED),
-                numCol("SL Tồn kho\nXNTL", 115, TheoDoiBaoBiFull::getTonKhoVatTu, HDR_BLUE, TXT_RED),
-                textCol("Chứng nhận\n(20)", 115, TheoDoiBaoBiFull::getChungNhan, HDR_WHITE, TXT_DARK),
-                textCol("THỜI GIAN HOÀN\nTHÀNH\n(21)", 130, TheoDoiBaoBiFull::getThoiGianHoanThanh, HDR_BLUE, TXT_DARK),
-                textCol("Chưa thay\nbao bì\n(22)", 105, TheoDoiBaoBiFull::getChuaThayBaoBi, HDR_WHITE, TXT_DARK),
-                numCol("TỒN\nNGẬM\n(23)", 95, TheoDoiBaoBiFull::getTonNgam, HDR_MINT, TXT_RED),
-                numCol("SL PHÂN BỔ\nMỚI\n(24)", 105, TheoDoiBaoBiFull::getSlPhanBoMoi, HDR_MINT, TXT_RED),
-                numCol("SL PHÂN BỔ\n(25)", 105, TheoDoiBaoBiFull::getSlPhanBo, HDR_MINT, TXT_RED),
-                numCol("LXH\n(26)", 85, TheoDoiBaoBiFull::getLxh, HDR_MINT, TXT_RED),
-                numCol("TBB\n(27)", 85, TheoDoiBaoBiFull::getTbb, HDR_MINT, TXT_RED),
-                numCol("KH\nPHÂN BỔ\n(28)", 95, TheoDoiBaoBiFull::getKhPhanBo, HDR_MINT, TXT_RED),
-                numCol("TỔNG SL GỢI Ý\nLÃNH BB\n(29)", 130, TheoDoiBaoBiFull::getTongSlGoiYLanhBb, HDR_YELLOW, TXT_RED),
-                numCol("SỐ LƯỢNG\nCẦN LẤY\n(30)", 105, TheoDoiBaoBiFull::getSoLuongCanLay, HDR_WHITE, TXT_DARK),
-                textCol("LOẠI\nPHIẾU\n(31)", 95, TheoDoiBaoBiFull::getLoaiPhieu, HDR_WHITE, TXT_DARK),
-                textCol("GHI CHÚ\n(32)", 220, TheoDoiBaoBiFull::getGhiChu, HDR_WHITE, TXT_DARK),
-                numCol("SL Tồn kho Tổng", 125, TheoDoiBaoBiFull::getTonKhoTong, HDR_BLUE, TXT_RED),
+                numCol("TỒN/ RÀ\nKIỂM\n(14)", 105, TheoDoiBaoBiFull::getTonRaKiem, HDR_GREEN, TXT_RED, false),
+                numCol("NHẬP\n(15)", 95, TheoDoiBaoBiFull::getNhap, HDR_GREEN, TXT_RED, false),
+                numCol("XUẤT\n(16)", 95, TheoDoiBaoBiFull::getXuat, HDR_GREEN, TXT_RED, false),
+                numCol("SL Chuyển\nAn Phú\n(17)", 115, TheoDoiBaoBiFull::getSlChuyenAnPhu, HDR_WHITE, TXT_DARK, false),
+                numCol("SL cần bao\ngói thêm\n(18)=(12)-(16)", 135, TheoDoiBaoBiFull::getSlThungCanBaoGoiThem, HDR_YELLOW, TXT_RED, false),
+                numCol("SL cần nhận\nthêm\n(19)=(12)-(14)-(15)-(17)", 150, TheoDoiBaoBiFull::getSlThungCanNhanThem, HDR_WHITE, TXT_RED, false),
+                numCol("SL Tồn kho\nXNTL", 115, TheoDoiBaoBiFull::getTonKhoVatTu, HDR_BLUE, TXT_RED, false),
+                textCol("Chứng nhận\n(20)", 115, TheoDoiBaoBiFull::getChungNhan, HDR_WHITE, TXT_DARK, false, false),
+                textCol("THỜI GIAN HOÀN\nTHÀNH\n(21)", 130, TheoDoiBaoBiFull::getThoiGianHoanThanh, HDR_BLUE, TXT_DARK, false, false),
+                textCol("Chưa thay\nbao bì\n(22)", 105, TheoDoiBaoBiFull::getChuaThayBaoBi, HDR_WHITE, TXT_DARK, false, false),
+                numCol("TỒN\nNGẬM\n(23)", 95, TheoDoiBaoBiFull::getTonNgam, HDR_MINT, TXT_RED, false),
+                numCol("SL PHÂN BỔ\nMỚI\n(24)", 105, TheoDoiBaoBiFull::getSlPhanBoMoi, HDR_MINT, TXT_RED, false),
+                numCol("SL PHÂN BỔ\n(25)", 105, TheoDoiBaoBiFull::getSlPhanBo, HDR_MINT, TXT_RED, false),
+                numCol("LXH\n(26)", 85, TheoDoiBaoBiFull::getLxh, HDR_MINT, TXT_RED, false),
+                numCol("TBB\n(27)", 85, TheoDoiBaoBiFull::getTbb, HDR_MINT, TXT_RED, false),
+                numCol("KH\nPHÂN BỔ\n(28)", 95, TheoDoiBaoBiFull::getKhPhanBo, HDR_MINT, TXT_RED, false),
+                numCol("TỔNG SL GỢI Ý\nLÃNH BB\n(29)", 130, TheoDoiBaoBiFull::getTongSlGoiYLanhBb, HDR_YELLOW, TXT_RED, false),
+                numCol("SỐ LƯỢNG\nCẦN LẤY\n(30)", 105, TheoDoiBaoBiFull::getSoLuongCanLay, HDR_WHITE, TXT_DARK, false),
+                textCol("LOẠI\nPHIẾU\n(31)", 95, TheoDoiBaoBiFull::getLoaiPhieu, HDR_WHITE, TXT_DARK, false, false),
+                textCol("GHI CHÚ\n(32)", 220, TheoDoiBaoBiFull::getGhiChu, HDR_WHITE, TXT_DARK, false, false),
+                numCol("SL Tồn kho Tổng", 125, TheoDoiBaoBiFull::getTonKhoTong, HDR_BLUE, TXT_RED, false),
                 colTlsx
-        );
+        ));
 
-        VBox box = new VBox(table);
-        VBox.setVgrow(table, Priority.ALWAYS);
-        VBox.setVgrow(box, Priority.ALWAYS);
-        box.setStyle("-fx-background-color: #ffffff; -fx-background-radius: 10; "
+        // Đồng bộ lựa chọn dòng 2 chiều giữa bảng ghim trái và bảng cuộn phải
+        frozenTable.getSelectionModel().selectedIndexProperty().addListener((obs, oldIdx, newIdx) -> {
+            if (syncingSelection) return;
+            syncingSelection = true;
+            try {
+                int idx = newIdx == null ? -1 : newIdx.intValue();
+                if (idx >= 0 && idx < displayItems.size()) {
+                    mainTable.getSelectionModel().select(idx);
+                } else {
+                    mainTable.getSelectionModel().clearSelection();
+                }
+            } finally {
+                syncingSelection = false;
+            }
+        });
+        mainTable.getSelectionModel().selectedIndexProperty().addListener((obs, oldIdx, newIdx) -> {
+            if (syncingSelection) return;
+            syncingSelection = true;
+            try {
+                int idx = newIdx == null ? -1 : newIdx.intValue();
+                if (idx >= 0 && idx < displayItems.size()) {
+                    frozenTable.getSelectionModel().select(idx);
+                } else {
+                    frozenTable.getSelectionModel().clearSelection();
+                }
+            } finally {
+                syncingSelection = false;
+            }
+        });
+
+        setSpacerHeight(frozenBottomSpacer, 0);
+        frozenBottomSpacer.setStyle("-fx-background-color: #f8fafc;");
+        VBox.setVgrow(frozenTable, Priority.ALWAYS);
+        frozenWrapper.getChildren().setAll(frozenTable, frozenBottomSpacer);
+        frozenWrapper.setMinWidth(240);
+
+        setSpacerHeight(mainBottomSpacer, 0);
+        mainBottomSpacer.setStyle("-fx-background-color: #f8fafc;");
+        VBox.setVgrow(mainTable, Priority.ALWAYS);
+        mainWrapper.getChildren().setAll(mainTable, mainBottomSpacer);
+        mainWrapper.setMinWidth(240);
+
+        tableSplitPane.setOrientation(Orientation.HORIZONTAL);
+        tableSplitPane.getStylesheets().add(cssUrl);
+        tableSplitPane.getItems().setAll(frozenWrapper, mainWrapper);
+        tableSplitPane.setDividerPositions(0.58);
+        VBox.setVgrow(tableSplitPane, Priority.ALWAYS);
+
+        tableHostBox.setStyle("-fx-background-color: #ffffff; -fx-background-radius: 10; "
                 + "-fx-border-color: #e2e8f0; -fx-border-radius: 10; -fx-padding: 6;");
-        return box;
+        VBox.setVgrow(tableHostBox, Priority.ALWAYS);
+
+        applyPinnedMode(true);
+
+        sceneProperty().addListener((obs, oldScene, newScene) -> {
+            if (newScene != null) {
+                Platform.runLater(this::tryBindTableSynchronization);
+            }
+        });
+        mainTable.skinProperty().addListener((obs, o, n) -> Platform.runLater(this::tryBindTableSynchronization));
+        frozenTable.skinProperty().addListener((obs, o, n) -> Platform.runLater(this::tryBindTableSynchronization));
+
+        return tableHostBox;
     }
 
-    private TableColumn<TheoDoiBaoBiFull, ?> buildDotGroup(
+    private void configureTable(TableView<DisplayRow> tbl, boolean isFrozenSide, String cssUrl) {
+        tbl.setItems(displayItems);
+        tbl.setColumnResizePolicy(TableView.UNCONSTRAINED_RESIZE_POLICY);
+        tbl.setFixedCellSize(30);
+        tbl.setPlaceholder(new Label(isFrozenSide ? "Chưa có dữ liệu theo dõi." : ""));
+        tbl.getStylesheets().add(cssUrl);
+        tbl.setRowFactory(tv -> new GroupedTableRow(isFrozenSide));
+    }
+
+    private void applyPinnedMode(boolean pinned) {
+        if (pinned) {
+            mainTable.getColumns().setAll(scrollableColumns);
+            frozenTable.getColumns().setAll(pinnedColumns);
+            mainTable.setStyle("-fx-border-color: #64748b; -fx-border-width: 1 1 1 0;");
+            for (Label lbl : pinnedHeaderLabels) {
+                lbl.minHeightProperty().bind(syncedHeaderHeight);
+                lbl.prefHeightProperty().bind(syncedHeaderHeight);
+            }
+            if (!tableSplitPane.getItems().contains(frozenWrapper)) {
+                tableSplitPane.getItems().setAll(frozenWrapper, mainWrapper);
+            }
+            tableHostBox.getChildren().setAll(tableSplitPane);
+            VBox.setVgrow(tableSplitPane, Priority.ALWAYS);
+            Platform.runLater(() -> {
+                tableSplitPane.setDividerPositions(0.58);
+                tryBindTableSynchronization();
+            });
+        } else {
+            frozenTable.getColumns().clear();
+            for (Label lbl : pinnedHeaderLabels) {
+                lbl.minHeightProperty().unbind();
+                lbl.prefHeightProperty().unbind();
+                lbl.setMinHeight(56);
+                lbl.setPrefHeight(56);
+            }
+            List<TableColumn<DisplayRow, ?>> allCols = new ArrayList<>(pinnedColumns.size() + scrollableColumns.size());
+            allCols.addAll(pinnedColumns);
+            allCols.addAll(scrollableColumns);
+            mainTable.getColumns().setAll(allCols);
+            mainTable.setStyle("-fx-border-color: #64748b; -fx-border-width: 1;");
+            tableHostBox.getChildren().setAll(mainTable);
+            VBox.setVgrow(mainTable, Priority.ALWAYS);
+        }
+        mainTable.refresh();
+        frozenTable.refresh();
+    }
+
+    private void tryBindTableSynchronization() {
+        if (tablesSynced || !chkPinColumns.isSelected()) {
+            return;
+        }
+        ScrollBar frozenVBar = findScrollBar(frozenTable, Orientation.VERTICAL);
+        ScrollBar mainVBar = findScrollBar(mainTable, Orientation.VERTICAL);
+        ScrollBar frozenHBar = findScrollBar(frozenTable, Orientation.HORIZONTAL);
+        ScrollBar mainHBar = findScrollBar(mainTable, Orientation.HORIZONTAL);
+        Region mainHdr = (Region) mainTable.lookup(".column-header-background");
+        Region frozenHdr = (Region) frozenTable.lookup(".column-header-background");
+
+        if (frozenVBar == null || mainVBar == null || mainHdr == null || frozenHdr == null) {
+            return;
+        }
+        tablesSynced = true;
+
+        Runnable syncHeaderHeights = () -> {
+            double h = mainHdr.getHeight();
+            if (h > 40 && Math.abs(syncedHeaderHeight.get() - h) > 0.5) {
+                syncedHeaderHeight.set(h);
+                frozenHdr.setMinHeight(h);
+                frozenHdr.setPrefHeight(h);
+                frozenHdr.setMaxHeight(h);
+            }
+        };
+        mainHdr.heightProperty().addListener((obs, o, n) -> syncHeaderHeights.run());
+        syncHeaderHeights.run();
+
+        frozenVBar.valueProperty().addListener((obs, oldV, newV) -> {
+            if (syncingVScroll) return;
+            double v = newV.doubleValue();
+            if (Math.abs(mainVBar.getValue() - v) < 1e-6) return;
+            syncingVScroll = true;
+            try {
+                mainVBar.setValue(v);
+            } finally {
+                syncingVScroll = false;
+            }
+        });
+        mainVBar.valueProperty().addListener((obs, oldV, newV) -> {
+            if (syncingVScroll) return;
+            double v = newV.doubleValue();
+            if (Math.abs(frozenVBar.getValue() - v) < 1e-6) return;
+            syncingVScroll = true;
+            try {
+                frozenVBar.setValue(v);
+            } finally {
+                syncingVScroll = false;
+            }
+        });
+
+        if (frozenHBar != null && mainHBar != null) {
+            Runnable syncBottomSpacers = () -> {
+                double fH = frozenHBar.isVisible() ? frozenHBar.getHeight() : 0.0;
+                double mH = mainHBar.isVisible() ? mainHBar.getHeight() : 0.0;
+                setSpacerHeight(frozenBottomSpacer, Math.max(0.0, mH - fH));
+                setSpacerHeight(mainBottomSpacer, Math.max(0.0, fH - mH));
+            };
+            frozenHBar.visibleProperty().addListener((obs, o, n) -> syncBottomSpacers.run());
+            frozenHBar.heightProperty().addListener((obs, o, n) -> syncBottomSpacers.run());
+            mainHBar.visibleProperty().addListener((obs, o, n) -> syncBottomSpacers.run());
+            mainHBar.heightProperty().addListener((obs, o, n) -> syncBottomSpacers.run());
+            syncBottomSpacers.run();
+        }
+    }
+
+    private static void setSpacerHeight(Region spacer, double h) {
+        if (Math.abs(spacer.getPrefHeight() - h) < 0.5) return;
+        spacer.setMinHeight(h);
+        spacer.setPrefHeight(h);
+        spacer.setMaxHeight(h);
+    }
+
+    private static ScrollBar findScrollBar(TableView<?> tbl, Orientation orientation) {
+        for (Node node : tbl.lookupAll(".scroll-bar")) {
+            if (node instanceof ScrollBar sb && sb.getOrientation() == orientation) {
+                return sb;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * TableRow tối ưu hiệu năng cao (60fps khi cuộn):
+     * - Không gọi setStyle(...) trong updateItem (100% dùng CSS class & pseudo-class biên dịch sẵn).
+     * - Không gọi toFront()/toBack() dư thừa gây rebuild cây layout mỗi khung hình.
+     * - Bảng phải (khi đang ghim cột) KHÔNG khởi tạo overlay banner — vẽ nền thanh nhóm bằng CSS thuần.
+     */
+    private final class GroupedTableRow extends TableRow<DisplayRow> {
+        private final boolean isFrozenSide;
+
+        // Khởi tạo lười (lazy) chỉ khi dòng thực sự cần hiện chữ tiêu đề nhóm
+        private Label lblToggle;
+        private Label lblHopDong;
+        private Label lblKhachHang;
+        private Label lblTenHang;
+        private Label lblHieuBaoBi;
+        private Label lblQuiCach;
+        private Label lblSize;
+        private Label lblCount;
+        private Label lblTrangThaiBadge;
+        private HBox bannerContent;
+        private StackPane groupBanner;
+        private boolean bannerAttached = false;
+
+        GroupedTableRow(boolean isFrozenSide) {
+            this.isFrozenSide = isFrozenSide;
+
+            setOnMouseClicked(e -> {
+                DisplayRow it = getItem();
+                if (isEmpty() || it == null) {
+                    return;
+                }
+                if (it.isGroupHeader()) {
+                    if (e.getClickCount() == 1) {
+                        toggleGroup(it.getGroupKey());
+                    }
+                    return;
+                }
+                if (e.getClickCount() == 2 && onRowDoubleClick != null) {
+                    onRowDoubleClick.accept(getIndex(), it.getData());
+                }
+            });
+        }
+
+        private void ensureBannerCreated() {
+            if (groupBanner != null) {
+                return;
+            }
+            lblToggle = new Label("▼");
+            lblToggle.setMinWidth(16);
+            lblToggle.getStyleClass().add("group-toggle");
+
+            lblHopDong = new Label();
+            lblHopDong.getStyleClass().add("group-hd-pill");
+
+            lblKhachHang = new Label();
+            lblKhachHang.getStyleClass().add("group-kh-lbl");
+
+            lblTenHang = new Label();
+            lblTenHang.getStyleClass().add("group-hang-lbl");
+
+            lblHieuBaoBi = new Label();
+            lblHieuBaoBi.getStyleClass().add("group-brand-pill");
+
+            lblQuiCach = new Label();
+            lblQuiCach.getStyleClass().add("group-qc-lbl");
+
+            lblSize = new Label();
+            lblSize.getStyleClass().add("group-size-lbl");
+
+            lblCount = new Label();
+            lblCount.getStyleClass().add("group-count-pill");
+
+            lblTrangThaiBadge = new Label();
+            lblTrangThaiBadge.getStyleClass().add("group-status-badge");
+
+            bannerContent = new HBox(
+                    8,
+                    lblToggle,
+                    lblHopDong,
+                    lblKhachHang,
+                    dotSep(),
+                    lblTenHang,
+                    lblHieuBaoBi,
+                    dotSep(),
+                    lblQuiCach,
+                    dotSep(),
+                    lblSize,
+                    lblCount,
+                    lblTrangThaiBadge
+            );
+            bannerContent.setAlignment(Pos.CENTER_LEFT);
+            bannerContent.setPadding(new Insets(0, 12, 0, 10));
+            bannerContent.setMouseTransparent(true);
+
+            groupBanner = new StackPane(bannerContent);
+            groupBanner.getStyleClass().add("group-banner-pane");
+            groupBanner.setAlignment(Pos.CENTER_LEFT);
+            groupBanner.setMouseTransparent(false);
+            groupBanner.setManaged(false);
+            groupBanner.setVisible(false);
+            groupBanner.setOnMouseClicked(e -> {
+                DisplayRow it = getItem();
+                if (!isEmpty() && it != null && it.isGroupHeader() && e.getClickCount() == 1) {
+                    toggleGroup(it.getGroupKey());
+                    e.consume();
+                }
+            });
+
+            layoutXProperty().addListener((obs, oldX, newX) -> {
+                if (groupBanner.isVisible()) {
+                    double tx = Math.max(0.0, -newX.doubleValue());
+                    if (Math.abs(bannerContent.getTranslateX() - tx) > 0.5) {
+                        bannerContent.setTranslateX(tx);
+                    }
+                }
+            });
+        }
+
+        private Label dotSep() {
+            Label sep = new Label("•");
+            sep.getStyleClass().add("group-dot");
+            return sep;
+        }
+
+        private boolean needsBannerText() {
+            return isFrozenSide || !chkPinColumns.isSelected();
+        }
+
+        @Override
+        protected void updateItem(DisplayRow item, boolean empty) {
+            super.updateItem(item, empty);
+            boolean isHeader = !empty && item != null && item.isGroupHeader();
+            String tt = (!empty && item != null) ? item.getTrangThai() : "";
+            boolean isPaused = "tam_ngung".equalsIgnoreCase(tt);
+            boolean isCompleted = "da_hoan_thanh".equalsIgnoreCase(tt);
+            boolean isEmptyMat = !empty && item != null && !isHeader && !hasMaterial(item.getData());
+            boolean isThung = !empty && item != null && !isHeader && !isEmptyMat && isVatTuThung(item.getData());
+            boolean isPausedData = !empty && item != null && !isHeader && !isThung && isPaused;
+            boolean isRepeated = !empty && item != null && !isHeader
+                    && chkGroupByContract.isSelected() && !item.isFirstInGroup();
+
+            pseudoClassStateChanged(GROUP_HEADER_PSEUDO_CLASS, isHeader);
+            pseudoClassStateChanged(GROUP_PAUSED_PSEUDO_CLASS, isHeader && isPaused);
+            pseudoClassStateChanged(GROUP_COMPLETED_PSEUDO_CLASS, isHeader && isCompleted);
+            pseudoClassStateChanged(PAUSED_DATA_ROW_PSEUDO_CLASS, isPausedData);
+            pseudoClassStateChanged(EMPTY_MATERIAL_ROW_PSEUDO_CLASS, isEmptyMat);
+            pseudoClassStateChanged(THUNG_ROW_PSEUDO_CLASS, isThung);
+            pseudoClassStateChanged(REPEATED_GROUP_ROW_PSEUDO_CLASS, isRepeated);
+
+            boolean showBanner = isHeader && needsBannerText();
+            if (showBanner) {
+                ensureBannerCreated();
+                lblToggle.setText(item.isExpanded() ? "▼" : "▶");
+                lblHopDong.setText("HĐ: " + valueOrDash(item.getHopDong()));
+                lblKhachHang.setText("KH: " + valueOrDash(item.getKhachHang()));
+                lblTenHang.setText("Hàng: " + valueOrDash(item.getTenHang()));
+
+                boolean hasBrand = item.getHieuBaoBi() != null && !item.getHieuBaoBi().isBlank();
+                if (hasBrand) {
+                    lblHieuBaoBi.setText("Nhãn: " + item.getHieuBaoBi());
+                }
+                if (lblHieuBaoBi.isVisible() != hasBrand) {
+                    lblHieuBaoBi.setVisible(hasBrand);
+                    lblHieuBaoBi.setManaged(hasBrand);
+                }
+
+                lblQuiCach.setText("QC: " + valueOrDash(item.getQuiCach()));
+                lblSize.setText("Size: " + valueOrDash(item.getSize()));
+
+                boolean noMat = item.getMaterialCount() == 0;
+                lblCount.setText(noMat ? "Chưa có vật tư" : (item.getMaterialCount() + " vật tư"));
+                lblCount.pseudoClassStateChanged(EMPTY_COUNT_PSEUDO_CLASS, noMat);
+
+                boolean showStatus = isCompleted || isPaused;
+                if (showStatus) {
+                    lblTrangThaiBadge.setText(isCompleted ? "✓ Đã hoàn thành" : "⏸ Tạm ngưng");
+                }
+                if (lblTrangThaiBadge.isVisible() != showStatus) {
+                    lblTrangThaiBadge.setVisible(showStatus);
+                    lblTrangThaiBadge.setManaged(showStatus);
+                }
+
+                attachBannerIfNeeded();
+                if (!groupBanner.isVisible()) {
+                    groupBanner.setVisible(true);
+                }
+                double tx = Math.max(0.0, -getLayoutX());
+                if (Math.abs(bannerContent.getTranslateX() - tx) > 0.5) {
+                    bannerContent.setTranslateX(tx);
+                }
+                groupBanner.resizeRelocate(0, 0, getWidth(), getHeight());
+            } else if (groupBanner != null && groupBanner.isVisible()) {
+                groupBanner.setVisible(false);
+            }
+        }
+
+        private void attachBannerIfNeeded() {
+            var children = getChildren();
+            if (!bannerAttached || !children.contains(groupBanner)) {
+                children.add(groupBanner);
+                bannerAttached = true;
+            } else if (children.get(children.size() - 1) != groupBanner) {
+                groupBanner.toFront();
+            }
+        }
+
+        @Override
+        protected void layoutChildren() {
+            super.layoutChildren();
+            if (groupBanner == null) {
+                return;
+            }
+            DisplayRow item = getItem();
+            boolean showBanner = !isEmpty() && item != null && item.isGroupHeader() && needsBannerText();
+            if (showBanner) {
+                attachBannerIfNeeded();
+                if (!groupBanner.isVisible()) {
+                    groupBanner.setVisible(true);
+                }
+                groupBanner.resizeRelocate(0, 0, getWidth(), getHeight());
+                double tx = Math.max(0.0, -getLayoutX());
+                if (Math.abs(bannerContent.getTranslateX() - tx) > 0.5) {
+                    bannerContent.setTranslateX(tx);
+                }
+            } else if (groupBanner.isVisible()) {
+                groupBanner.setVisible(false);
+            }
+        }
+    }
+
+    private static String valueOrDash(String s) {
+        return (s == null || s.isBlank()) ? "-" : s;
+    }
+
+    private void toggleGroup(String groupKey) {
+        if (groupKey == null) {
+            return;
+        }
+        if (!collapsedGroups.remove(groupKey)) {
+            collapsedGroups.add(groupKey);
+        }
+        rebuildDisplayRows(null);
+    }
+
+    private TableColumn<DisplayRow, ?> buildDotGroup(
             String title,
-            TableColumn<TheoDoiBaoBiFull, String> ngayCol,
-            TableColumn<TheoDoiBaoBiFull, BigDecimal> slCol
+            TableColumn<DisplayRow, String> ngayCol,
+            TableColumn<DisplayRow, BigDecimal> slCol
     ) {
-        TableColumn<TheoDoiBaoBiFull, ?> group = new TableColumn<>();
+        TableColumn<DisplayRow, ?> group = new TableColumn<>();
         group.getStyleClass().add("hdr-blue");
         Label grpHdr = headerLabel(title, HDR_BLUE, TXT_DARK, 190, 28);
         grpHdr.prefWidthProperty().bind(ngayCol.widthProperty().add(slCol.widthProperty()));
@@ -456,52 +1206,74 @@ public class TheoDoiBaoBiFullView extends VBox {
         return "hdr-white";
     }
 
-    private TableColumn<TheoDoiBaoBiFull, String> textCol(
+    private TableColumn<DisplayRow, String> textCol(
             String title, double width, Function<TheoDoiBaoBiFull, String> getter,
-            String headerBg, String headerText
+            String headerBg, String headerText, boolean isGroupKeyColumn, boolean isPinnedColumn
     ) {
-        TableColumn<TheoDoiBaoBiFull, String> col = new TableColumn<>();
+        TableColumn<DisplayRow, String> col = new TableColumn<>();
         col.setPrefWidth(width);
+        col.setSortable(false);
         col.getStyleClass().add(headerStyleClass(headerBg));
         Label hdr = headerLabel(title, headerBg, headerText, width, 56);
         hdr.prefWidthProperty().bind(col.widthProperty());
+        if (isPinnedColumn) {
+            pinnedHeaderLabels.add(hdr);
+        }
         col.setGraphic(hdr);
-        col.setCellValueFactory(c -> new ConstValue<>(getter.apply(c.getValue())));
+        col.setCellValueFactory(c -> {
+            DisplayRow dr = c.getValue();
+            if (dr == null || dr.isGroupHeader() || dr.getData() == null) {
+                return new ConstValue<>(null);
+            }
+            return new ConstValue<>(getter.apply(dr.getData()));
+        });
         col.setCellFactory(c -> new TableCell<>() {
             {
+                if (isGroupKeyColumn) {
+                    getStyleClass().add("group-key-cell");
+                }
                 setOnMouseEntered(ev -> {
                     String val = getItem();
-                    installLazyTooltip(this, isEmpty() ? null : val);
+                    installLazyTooltip(this, (isEmpty() || val == null || val.isBlank()) ? null : val);
                 });
             }
 
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty || item == null) {
-                    setText("");
-                    if (getTooltip() != null) {
-                        setTooltip(null);
-                    }
-                } else {
-                    setText(item);
+                String next = (empty || item == null) ? "" : item;
+                if (!next.equals(getText())) {
+                    setText(next);
+                }
+                if (next.isEmpty() && getTooltip() != null) {
+                    setTooltip(null);
                 }
             }
         });
         return col;
     }
 
-    private TableColumn<TheoDoiBaoBiFull, BigDecimal> numCol(
+    private TableColumn<DisplayRow, BigDecimal> numCol(
             String title, double width, Function<TheoDoiBaoBiFull, BigDecimal> getter,
-            String headerBg, String headerText
+            String headerBg, String headerText, boolean isPinnedColumn
     ) {
-        TableColumn<TheoDoiBaoBiFull, BigDecimal> col = new TableColumn<>();
+        TableColumn<DisplayRow, BigDecimal> col = new TableColumn<>();
         col.setPrefWidth(width);
+        col.setSortable(false);
         col.getStyleClass().add(headerStyleClass(headerBg));
         Label hdr = headerLabel(title, headerBg, headerText, width, 56);
         hdr.prefWidthProperty().bind(col.widthProperty());
+        if (isPinnedColumn) {
+            pinnedHeaderLabels.add(hdr);
+        }
         col.setGraphic(hdr);
-        col.setCellValueFactory(c -> new ConstValue<>(getter.apply(c.getValue())));
+        col.setCellValueFactory(c -> {
+            DisplayRow dr = c.getValue();
+            if (dr == null || dr.isGroupHeader() || dr.getData() == null) {
+                return new ConstValue<>(null);
+            }
+            return new ConstValue<>(getter.apply(dr.getData()));
+        });
         col.setCellFactory(c -> new TableCell<>() {
             {
                 getStyleClass().add("num-cell");
@@ -519,13 +1291,12 @@ public class TheoDoiBaoBiFullView extends VBox {
             @Override
             protected void updateItem(BigDecimal item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty || item == null) {
-                    setText("");
-                    if (getTooltip() != null) {
-                        setTooltip(null);
-                    }
-                } else {
-                    setText(NUM_FMT.format(item));
+                String next = (empty || item == null) ? "" : NUM_FMT.format(item);
+                if (!next.equals(getText())) {
+                    setText(next);
+                }
+                if (next.isEmpty() && getTooltip() != null) {
+                    setTooltip(null);
                 }
             }
         });
@@ -533,17 +1304,24 @@ public class TheoDoiBaoBiFullView extends VBox {
     }
 
     @SuppressWarnings("unused")
-    private TableColumn<TheoDoiBaoBiFull, LocalDate> dateCol(
+    private TableColumn<DisplayRow, LocalDate> dateCol(
             String title, double width, Function<TheoDoiBaoBiFull, LocalDate> getter,
             String headerBg, String headerText
     ) {
-        TableColumn<TheoDoiBaoBiFull, LocalDate> col = new TableColumn<>();
+        TableColumn<DisplayRow, LocalDate> col = new TableColumn<>();
         col.setPrefWidth(width);
+        col.setSortable(false);
         col.getStyleClass().add(headerStyleClass(headerBg));
         Label hdr = headerLabel(title, headerBg, headerText, width, 56);
         hdr.prefWidthProperty().bind(col.widthProperty());
         col.setGraphic(hdr);
-        col.setCellValueFactory(c -> new ConstValue<>(getter.apply(c.getValue())));
+        col.setCellValueFactory(c -> {
+            DisplayRow dr = c.getValue();
+            if (dr == null || dr.isGroupHeader() || dr.getData() == null) {
+                return new ConstValue<>(null);
+            }
+            return new ConstValue<>(getter.apply(dr.getData()));
+        });
         col.setCellFactory(c -> new TableCell<>() {
             {
                 getStyleClass().add("date-cell");
@@ -556,13 +1334,12 @@ public class TheoDoiBaoBiFullView extends VBox {
             @Override
             protected void updateItem(LocalDate item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty || item == null) {
-                    setText("");
-                    if (getTooltip() != null) {
-                        setTooltip(null);
-                    }
-                } else {
-                    setText(DATE_FMT.format(item));
+                String next = (empty || item == null) ? "" : DATE_FMT.format(item);
+                if (!next.equals(getText())) {
+                    setText(next);
+                }
+                if (next.isEmpty() && getTooltip() != null) {
+                    setTooltip(null);
                 }
             }
         });
@@ -600,15 +1377,11 @@ public class TheoDoiBaoBiFullView extends VBox {
         this.onKeywordSuggestionChosen = handler;
     }
 
-    /**
-     * Nạp danh sách gợi ý tìm nhanh (Hợp đồng & Vật tư) từ tập dữ liệu đầy đủ để gõ là hiện gợi ý ngay.
-     */
     public void updateSearchSuggestions(List<TheoDoiBaoBiFull> rows) {
         if (rows == null || rows.isEmpty()) {
             return;
         }
-        // Đếm số nhãn hiệu bao bì khác nhau theo từng số hợp đồng để nhận diện HĐ có nhiều nhãn
-        Map<String, java.util.Set<String>> brandsByHd = new LinkedHashMap<>();
+        Map<String, Set<String>> brandsByHd = new LinkedHashMap<>();
         for (TheoDoiBaoBiFull r : rows) {
             String hd = trimSafe(r.getHopDong());
             if (hd.isEmpty()) continue;
@@ -624,7 +1397,7 @@ public class TheoDoiBaoBiFullView extends VBox {
             if (!hd.isEmpty()) {
                 String hieu = trimSafe(r.getHieuBaoBi());
                 String key = hd.toUpperCase(Locale.ROOT) + "|" + hieu.toUpperCase(Locale.ROOT);
-                boolean multiBrand = brandsByHd.getOrDefault(hd.toUpperCase(Locale.ROOT), java.util.Set.of()).size() > 1;
+                boolean multiBrand = brandsByHd.getOrDefault(hd.toUpperCase(Locale.ROOT), Set.of()).size() > 1;
                 String kwVal = (multiBrand && !hieu.isEmpty()) ? (hd + " " + hieu) : hd;
                 contracts.computeIfAbsent(key, k -> {
                     StringBuilder sub = new StringBuilder();
@@ -758,7 +1531,6 @@ public class TheoDoiBaoBiFullView extends VBox {
         String q = trimSafe(rawQuery).toLowerCase(Locale.ROOT);
         List<SearchSuggestion> matches = new ArrayList<>();
         if (q.isEmpty()) {
-            // Khi ô trống: gợi ý ngay các hợp đồng gần nhất để không bị trống trải
             for (SearchSuggestion s : suggestionCatalog) {
                 if ("HĐ".equals(s.kind())) {
                     matches.add(s);
@@ -855,8 +1627,106 @@ public class TheoDoiBaoBiFullView extends VBox {
     }
 
     public void setRows(List<TheoDoiBaoBiFull> rows) {
-        items.setAll(rows);
-        lblSummary.setText(NUM_FMT.format(rows.size()) + " dòng");
+        allDataRows.clear();
+        if (rows != null) {
+            allDataRows.addAll(rows);
+        }
+        Set<String> activeKeys = new HashSet<>();
+        for (TheoDoiBaoBiFull r : allDataRows) {
+            activeKeys.add(buildGroupKey(r));
+        }
+        collapsedGroups.retainAll(activeKeys);
+
+        rebuildDisplayRows(null);
+        Platform.runLater(this::tryBindTableSynchronization);
+    }
+
+    public void replaceDataRow(TheoDoiBaoBiFull original, TheoDoiBaoBiFull fresh) {
+        if (fresh == null) {
+            return;
+        }
+        int idx = -1;
+        for (int i = 0; i < allDataRows.size(); i++) {
+            TheoDoiBaoBiFull candidate = allDataRows.get(i);
+            if (candidate == original || sameRowKey(candidate, fresh)) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx >= 0) {
+            allDataRows.set(idx, fresh);
+            rebuildDisplayRows(fresh);
+        }
+    }
+
+    private void rebuildDisplayRows(TheoDoiBaoBiFull selectRow) {
+        List<DisplayRow> built = new ArrayList<>();
+        if (chkGroupByContract.isSelected()) {
+            Map<String, List<TheoDoiBaoBiFull>> groups = groupRowsByContractSpec(allDataRows);
+            currentGroupCount = groups.size();
+            for (Map.Entry<String, List<TheoDoiBaoBiFull>> entry : groups.entrySet()) {
+                String gKey = entry.getKey();
+                List<TheoDoiBaoBiFull> members = entry.getValue();
+                int actualMaterialCount = (int) members.stream().filter(TheoDoiBaoBiFullView::hasMaterial).count();
+                boolean expanded = !collapsedGroups.contains(gKey);
+                built.add(DisplayRow.groupHeader(gKey, members.get(0), actualMaterialCount, expanded));
+                if (expanded) {
+                    for (int i = 0; i < members.size(); i++) {
+                        built.add(DisplayRow.dataRow(gKey, members.get(i), i == 0));
+                    }
+                }
+            }
+        } else {
+            currentGroupCount = 0;
+            for (TheoDoiBaoBiFull row : allDataRows) {
+                built.add(DisplayRow.dataRow(buildGroupKey(row), row, true));
+            }
+        }
+
+        displayItems.setAll(built);
+        updateSummaryLabel();
+
+        if (selectRow != null) {
+            for (int i = 0; i < displayItems.size(); i++) {
+                DisplayRow dr = displayItems.get(i);
+                if (!dr.isGroupHeader() && sameRowKey(dr.getData(), selectRow)) {
+                    mainTable.getSelectionModel().select(i);
+                    break;
+                }
+            }
+        }
+    }
+
+    private void updateSummaryLabel() {
+        long actualMaterials = allDataRows.stream().filter(TheoDoiBaoBiFullView::hasMaterial).count();
+        if (chkGroupByContract.isSelected()) {
+            lblSummary.setText(NUM_FMT.format(currentGroupCount) + " nhóm • " + NUM_FMT.format(actualMaterials) + " vật tư");
+        } else {
+            lblSummary.setText(NUM_FMT.format(allDataRows.size()) + " dòng");
+        }
+    }
+
+    private static boolean sameRowKey(TheoDoiBaoBiFull a, TheoDoiBaoBiFull b) {
+        if (a == null || b == null) return false;
+        if (a.getIdDonHang() > 0 && b.getIdDonHang() > 0 && a.getIdVatTu() > 0 && b.getIdVatTu() > 0) {
+            return a.getIdDonHang() == b.getIdDonHang() && a.getIdVatTu() == b.getIdVatTu();
+        }
+        return Objects.equals(a.getHopDong(), b.getHopDong())
+                && Objects.equals(a.getTenHang(), b.getTenHang())
+                && Objects.equals(a.getSize(), b.getSize())
+                && Objects.equals(a.getMaVatTu(), b.getMaVatTu());
+    }
+
+    public TheoDoiBaoBiFull getSelectedDataRow() {
+        DisplayRow sel = mainTable.getSelectionModel().getSelectedItem();
+        if (sel == null) {
+            sel = frozenTable.getSelectionModel().getSelectedItem();
+        }
+        return sel != null ? sel.getData() : null;
+    }
+
+    public List<TheoDoiBaoBiFull> getDataRows() {
+        return Collections.unmodifiableList(allDataRows);
     }
 
     public void setFilterOptions(List<String> khachHangList, List<String> trangThaiList) {
@@ -866,9 +1736,10 @@ public class TheoDoiBaoBiFullView extends VBox {
         cbKhachHang.setValue(cbKhachHang.getItems().contains(curKh) ? curKh : "Tất cả");
 
         String curTt = cbTrangThai.getValue();
-        cbTrangThai.getItems().setAll("Tất cả");
+        String defaultTt = TheoDoiBaoBiFullDao.FILTER_CHUA_HOAN_THANH;
+        cbTrangThai.getItems().setAll(defaultTt, "Tất cả");
         cbTrangThai.getItems().addAll(trangThaiList);
-        cbTrangThai.setValue(cbTrangThai.getItems().contains(curTt) ? curTt : "Tất cả");
+        cbTrangThai.setValue(cbTrangThai.getItems().contains(curTt) ? curTt : defaultTt);
     }
 
     public void setLoading(boolean loading) {
@@ -885,7 +1756,7 @@ public class TheoDoiBaoBiFullView extends VBox {
         if (loading) {
             lblSummary.setText(loadingText != null ? loadingText : "Đang tải dữ liệu...");
         } else {
-            lblSummary.setText(NUM_FMT.format(items.size()) + " dòng");
+            updateSummaryLabel();
         }
     }
 
@@ -899,6 +1770,6 @@ public class TheoDoiBaoBiFullView extends VBox {
     public Button getBtnDoiMaVatTu() { return btnDoiMaVatTu; }
     public Button getBtnChuyenHd() { return btnChuyenHd; }
     public Button getBtnExportCsv() { return btnExportCsv; }
-    public ObservableList<TheoDoiBaoBiFull> getItems() { return items; }
-    public TableView<TheoDoiBaoBiFull> getTable() { return table; }
+    public ObservableList<DisplayRow> getDisplayItems() { return displayItems; }
+    public TableView<DisplayRow> getTable() { return mainTable; }
 }

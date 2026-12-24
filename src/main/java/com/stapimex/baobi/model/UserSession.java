@@ -62,6 +62,14 @@ public final class UserSession {
         return p != null && p.khoaCa();
     }
 
+    public static boolean isAdmin() {
+        return maVaiTro != null && "ADMIN".equalsIgnoreCase(maVaiTro.trim());
+    }
+
+    public static boolean canManageUsers() {
+        return isAdmin() || canView("NGUOI_DUNG");
+    }
+
     public static int getUserId() { return userId; }
     public static String getMaNhanVien() { return maNhanVien; }
     public static String getHoTen() { return hoTen; }

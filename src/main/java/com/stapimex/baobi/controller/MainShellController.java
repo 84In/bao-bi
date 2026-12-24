@@ -1,13 +1,18 @@
 package com.stapimex.baobi.controller;
 
+import com.stapimex.baobi.App;
 import com.stapimex.baobi.dao.AbstractDao;
 import com.stapimex.baobi.dao.DonHangDao;
+import com.stapimex.baobi.dao.NguoiDungDao;
 import com.stapimex.baobi.dao.TheoDoiBaoBiFullDao;
 import com.stapimex.baobi.helper.AppNavigator;
+import com.stapimex.baobi.model.UserSession;
+import com.stapimex.baobi.update.UpdateDialog;
 import com.stapimex.baobi.view.DonHangView;
 import com.stapimex.baobi.view.LoginView;
 import com.stapimex.baobi.view.MainShellView;
 import com.stapimex.baobi.view.MainShellView.Route;
+import com.stapimex.baobi.view.NguoiDungView;
 import com.stapimex.baobi.view.TheoDoiBaoBiFullView;
 import com.stapimex.baobi.view.ui.Notification;
 import javafx.animation.KeyFrame;
@@ -38,11 +43,13 @@ public class MainShellController {
     private final MainShellView shellView;
     private final DonHangDao donHangDao;
     private final TheoDoiBaoBiFullDao theoDoiBaoBiFullDao;
+    private final NguoiDungDao nguoiDungDao;
     private final SummaryDao summaryDao = new SummaryDao();
 
     private final Map<Route, Region> viewCache = new EnumMap<>(Route.class);
     private DonHangController donHangController;
     private TheoDoiBaoBiFullController theoDoiFullController;
+    private NguoiDungController nguoiDungController;
     private boolean theoDoiFullDirty = false;
 
     private final Label lblKpiHopDong = new Label("Đang tải...");
@@ -54,9 +61,15 @@ public class MainShellController {
     private final ExecutorService bgExecutor;
 
     public MainShellController(MainShellView shellView, DonHangDao donHangDao, TheoDoiBaoBiFullDao theoDoiBaoBiFullDao) {
+        this(shellView, donHangDao, theoDoiBaoBiFullDao, new NguoiDungDao());
+    }
+
+    public MainShellController(MainShellView shellView, DonHangDao donHangDao,
+                               TheoDoiBaoBiFullDao theoDoiBaoBiFullDao, NguoiDungDao nguoiDungDao) {
         this.shellView = shellView;
         this.donHangDao = donHangDao;
         this.theoDoiBaoBiFullDao = theoDoiBaoBiFullDao;
+        this.nguoiDungDao = nguoiDungDao;
         this.bgExecutor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "baobi-shell-bg");
             t.setDaemon(true);
@@ -81,6 +94,16 @@ public class MainShellController {
         shellView.getNavButtons().forEach((route, btn) ->
                 btn.setOnAction(e -> navigate(route)));
 
+        shellView.getBtnCheckUpdate().setOnAction(e -> {
+            Window owner = shellView.getScene() != null ? shellView.getScene().getWindow() : null;
+            UpdateDialog.checkAndPrompt(owner, false, App::shutdownResources);
+        });
+
+        shellView.getBtnUpdateConfig().setOnAction(e -> {
+            Window owner = shellView.getScene() != null ? shellView.getScene().getWindow() : null;
+            UpdateDialog.openConfigDialog(owner, App::shutdownResources);
+        });
+
         shellView.getBtnLogout().setOnAction(e -> {
             Window owner = shellView.getBtnLogout().getScene() != null
                     ? shellView.getBtnLogout().getScene().getWindow()
@@ -93,6 +116,8 @@ public class MainShellController {
                     Notification.DialogKind.WARNING
             ).ifPresent(confirmed -> {
                 if (confirmed) {
+                    shutdown();
+                    UserSession.clear();
                     Stage mainStage = (owner instanceof Stage s) ? s : null;
                     AppNavigator.openLogin(mainStage);
                 }
@@ -120,6 +145,13 @@ public class MainShellController {
     }
 
     public void navigate(Route route) {
+        if (route == Route.NGUOI_DUNG && !UserSession.canManageUsers()) {
+            Window owner = shellView.getScene() != null ? shellView.getScene().getWindow() : null;
+            Notification.showWarning(owner, "Không có quyền truy cập",
+                    "Chức năng Quản lý Người dùng chỉ dành cho tài khoản Quản trị hệ thống (ADMIN).", null);
+            return;
+        }
+
         boolean wasCached = viewCache.containsKey(route);
         Region target = viewCache.get(route);
 
@@ -150,6 +182,8 @@ public class MainShellController {
         } else if (route == Route.THEO_DOI_FULL && wasCached && theoDoiFullDirty && theoDoiFullController != null) {
             theoDoiFullDirty = false;
             theoDoiFullController.loadData(false, false);
+        } else if (route == Route.NGUOI_DUNG && wasCached && nguoiDungController != null) {
+            nguoiDungController.loadRolesAndUsers(null);
         }
     }
 
@@ -168,6 +202,11 @@ public class MainShellController {
                 TheoDoiBaoBiFullView fullView = new TheoDoiBaoBiFullView();
                 this.theoDoiFullController = new TheoDoiBaoBiFullController(fullView, theoDoiBaoBiFullDao);
                 yield fullView;
+            }
+            case NGUOI_DUNG -> {
+                NguoiDungView userView = new NguoiDungView();
+                this.nguoiDungController = new NguoiDungController(userView, nguoiDungDao);
+                yield userView;
             }
             default -> buildPlaceholder(route);
         };
@@ -225,6 +264,9 @@ public class MainShellController {
         }
         if (theoDoiFullController != null) {
             theoDoiFullController.shutdown();
+        }
+        if (nguoiDungController != null) {
+            nguoiDungController.shutdown();
         }
         bgExecutor.shutdownNow();
     }

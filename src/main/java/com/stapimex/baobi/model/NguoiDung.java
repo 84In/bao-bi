@@ -13,13 +13,39 @@ public class NguoiDung {
     private String maVaiTro;
     private String tenVaiTro;
     private String trangThai;
+    private boolean daXoa;
+    private LocalDateTime thoiGianXoa;
     private LocalDateTime lanDangNhapCuoi;
     private LocalDateTime ngayTao;
     private String nguoiCapNhat;
     private LocalDateTime thoiGianCapNhat;
 
     public boolean isHoatDong() {
-        return trangThai != null && "hoat_dong".equalsIgnoreCase(trangThai.trim());
+        return !daXoa && trangThai != null && "hoat_dong".equalsIgnoreCase(trangThai.trim());
+    }
+
+    public boolean isTamKhoa() {
+        return !daXoa && !isHoatDong();
+    }
+
+    public boolean isDaXoa() {
+        return daXoa;
+    }
+
+    public void setDaXoa(boolean daXoa) {
+        this.daXoa = daXoa;
+    }
+
+    public LocalDateTime getThoiGianXoa() {
+        return thoiGianXoa;
+    }
+
+    public void setThoiGianXoa(LocalDateTime thoiGianXoa) {
+        this.thoiGianXoa = thoiGianXoa;
+    }
+
+    public boolean isAdmin() {
+        return maVaiTro != null && "ADMIN".equalsIgnoreCase(maVaiTro.trim());
     }
 
     public Integer getIdNguoiDung() { return idNguoiDung; }
@@ -50,6 +76,7 @@ public class NguoiDung {
     public void setNguoiCapNhat(String nguoiCapNhat) { this.nguoiCapNhat = nguoiCapNhat; }
     public LocalDateTime getThoiGianCapNhat() { return thoiGianCapNhat; }
     public void setThoiGianCapNhat(LocalDateTime thoiGianCapNhat) { this.thoiGianCapNhat = thoiGianCapNhat; }
+
     public String getDisplayLabel() {
         String name = (hoTen != null && !hoTen.isBlank()) ? hoTen.trim() : tenDangNhap;
         if (maNhanVien != null && !maNhanVien.isBlank()) {
@@ -57,23 +84,6 @@ public class NguoiDung {
         }
         return name == null ? "" : name;
     }
-
-}
-
-class VaiTro {
-    private Integer idVaiTro;
-    private String maVaiTro;
-    private String tenVaiTro;
-    private String moTa;
-
-    public Integer getIdVaiTro() { return idVaiTro; }
-    public void setIdVaiTro(Integer idVaiTro) { this.idVaiTro = idVaiTro; }
-    public String getMaVaiTro() { return maVaiTro; }
-    public void setMaVaiTro(String maVaiTro) { this.maVaiTro = maVaiTro; }
-    public String getTenVaiTro() { return tenVaiTro; }
-    public void setTenVaiTro(String tenVaiTro) { this.tenVaiTro = tenVaiTro; }
-    public String getMoTa() { return moTa; }
-    public void setMoTa(String moTa) { this.moTa = moTa; }
 }
 
 class PhanQuyenVaiTro {

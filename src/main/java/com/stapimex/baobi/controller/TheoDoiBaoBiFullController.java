@@ -11,7 +11,6 @@ import com.stapimex.baobi.view.NhapVatTuHopDongDialog;
 import com.stapimex.baobi.view.TheoDoiBaoBiEditDialog;
 import com.stapimex.baobi.view.TheoDoiBaoBiFullView;
 import com.stapimex.baobi.view.ui.Notification;
-import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonBar;
@@ -27,7 +26,6 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -110,10 +108,14 @@ public class TheoDoiBaoBiFullController {
     }
 
     private void openNhapVatTuDialog() {
-        TheoDoiBaoBiFull selected = view.getTable().getSelectionModel().getSelectedItem();
+        TheoDoiBaoBiFull selected = view.getSelectedDataRow();
         Long initialIdDonHang = (selected != null && selected.getIdDonHang() > 0)
                 ? selected.getIdDonHang()
                 : null;
+        openNhapVatTuDialogFor(initialIdDonHang);
+    }
+
+    private void openNhapVatTuDialogFor(Long initialIdDonHang) {
         NhapVatTuHopDongDialog dialog = new NhapVatTuHopDongDialog(initialIdDonHang, currentActorSupplier.get());
         if (view.getScene() != null && view.getScene().getWindow() != null) {
             dialog.initOwner(view.getScene().getWindow());
@@ -126,7 +128,7 @@ public class TheoDoiBaoBiFullController {
     }
 
     private void openDoiMaVatTuDialog() {
-        TheoDoiBaoBiFull selected = view.getTable().getSelectionModel().getSelectedItem();
+        TheoDoiBaoBiFull selected = view.getSelectedDataRow();
         Long initialIdDonHang = (selected != null && selected.getIdDonHang() > 0) ? selected.getIdDonHang() : null;
         Long initialIdVatTu = (selected != null && selected.getIdVatTu() > 0) ? selected.getIdVatTu() : null;
 
@@ -142,7 +144,7 @@ public class TheoDoiBaoBiFullController {
     }
 
     private void openChuyenHopDongDialog() {
-        TheoDoiBaoBiFull selected = view.getTable().getSelectionModel().getSelectedItem();
+        TheoDoiBaoBiFull selected = view.getSelectedDataRow();
         Long initialIdDonHang = (selected != null && selected.getIdDonHang() > 0) ? selected.getIdDonHang() : null;
         Long initialIdVatTu = (selected != null && selected.getIdVatTu() > 0) ? selected.getIdVatTu() : null;
 
@@ -162,6 +164,10 @@ public class TheoDoiBaoBiFullController {
      */
     private void openEditDialogWithFreshData(int rowIndex, TheoDoiBaoBiFull selected) {
         if (selected == null || loadingForEdit) {
+            return;
+        }
+        if (!TheoDoiBaoBiFullView.hasMaterial(selected)) {
+            openNhapVatTuDialogFor(selected.getIdDonHang() > 0 ? selected.getIdDonHang() : null);
             return;
         }
         loadingForEdit = true;
@@ -191,12 +197,7 @@ public class TheoDoiBaoBiFullController {
             }
 
             TheoDoiBaoBiFull fresh = freshOpt.get();
-            ObservableList<TheoDoiBaoBiFull> items = view.getItems();
-            int targetIdx = findRowIndex(items, rowIndex, selected, fresh);
-            if (targetIdx >= 0 && targetIdx < items.size()) {
-                items.set(targetIdx, fresh);
-                view.getTable().getSelectionModel().select(targetIdx);
-            }
+            view.replaceDataRow(selected, fresh);
 
             TheoDoiBaoBiEditDialog dialog = new TheoDoiBaoBiEditDialog(fresh);
             if (view.getScene() != null && view.getScene().getWindow() != null) {
@@ -206,7 +207,7 @@ public class TheoDoiBaoBiFullController {
             dialog.showAndWait().ifPresent(editResult -> {
                 String actor = currentActorSupplier.get();
                 submitSaveWithConflictCheck(
-                        targetIdx,
+                        rowIndex,
                         editResult.baseSnapshot(),
                         editResult.editedRow(),
                         actor,
@@ -230,40 +231,6 @@ public class TheoDoiBaoBiFullController {
         });
 
         executor.submit(task);
-    }
-
-    private int findRowIndex(
-            ObservableList<TheoDoiBaoBiFull> items,
-            int preferredIndex,
-            TheoDoiBaoBiFull original,
-            TheoDoiBaoBiFull fresh
-    ) {
-        if (preferredIndex >= 0 && preferredIndex < items.size()) {
-            TheoDoiBaoBiFull atIdx = items.get(preferredIndex);
-            if (atIdx == original || sameRowKey(atIdx, fresh)) {
-                return preferredIndex;
-            }
-        }
-        for (int i = 0; i < items.size(); i++) {
-            TheoDoiBaoBiFull candidate = items.get(i);
-            if (candidate == original || sameRowKey(candidate, fresh)) {
-                return i;
-            }
-        }
-        return preferredIndex;
-    }
-
-    private boolean sameRowKey(TheoDoiBaoBiFull a, TheoDoiBaoBiFull b) {
-        if (a == null || b == null) {
-            return false;
-        }
-        if (a.getIdDonHang() > 0 && b.getIdDonHang() > 0 && a.getIdVatTu() > 0 && b.getIdVatTu() > 0) {
-            return a.getIdDonHang() == b.getIdDonHang() && a.getIdVatTu() == b.getIdVatTu();
-        }
-        return Objects.equals(a.getHopDong(), b.getHopDong())
-                && Objects.equals(a.getTenHang(), b.getTenHang())
-                && Objects.equals(a.getSize(), b.getSize())
-                && Objects.equals(a.getMaVatTu(), b.getMaVatTu());
     }
 
     private Map<String, BigDecimal> getQuyDoiMap(boolean forceRefresh) {
@@ -307,16 +274,11 @@ public class TheoDoiBaoBiFullController {
         task.setOnSucceeded(e -> {
             view.setLoading(false);
             TheoDoiBaoBiSaveService.SaveOutcome outcome = task.getValue();
-            ObservableList<TheoDoiBaoBiFull> items = view.getItems();
 
             switch (outcome.status()) {
                 case SAVED -> {
                     TheoDoiBaoBiFull fresh = outcome.dbRow() != null ? outcome.dbRow() : mine;
-                    int targetIdx = findRowIndex(items, rowIndex, null, fresh);
-                    if (targetIdx >= 0 && targetIdx < items.size()) {
-                        items.set(targetIdx, fresh);
-                        view.getTable().getSelectionModel().select(targetIdx);
-                    }
+                    view.replaceDataRow(mine, fresh);
                     showInfoSafe("Đã lưu", "Cập nhật đầy đủ dòng theo dõi bao bì thành công.");
                 }
                 case CONFLICT -> handleConflict(rowIndex, mine, outcome, actor);
@@ -455,7 +417,7 @@ public class TheoDoiBaoBiFullController {
             try {
                 view.getTxtKeyword().clear();
                 view.getCbKhachHang().setValue("Tất cả");
-                view.getCbTrangThai().setValue("Tất cả");
+                view.getCbTrangThai().setValue(TheoDoiBaoBiFullDao.FILTER_CHUA_HOAN_THANH);
             } finally {
                 updatingFilterOptions = false;
             }
@@ -488,7 +450,7 @@ public class TheoDoiBaoBiFullController {
 
         boolean isUnfilteredLoad = (kw == null || kw.isBlank())
                 && (kh == null || "Tất cả".equalsIgnoreCase(kh))
-                && (tt == null || "Tất cả".equalsIgnoreCase(tt));
+                && (tt == null || "Tất cả".equalsIgnoreCase(tt) || TheoDoiBaoBiFullDao.FILTER_CHUA_HOAN_THANH.equalsIgnoreCase(tt));
 
         task.setOnSucceeded(e -> {
             if (requestId != loadSequence.get()) {
@@ -530,7 +492,8 @@ public class TheoDoiBaoBiFullController {
     }
 
     private void exportCsv() {
-        if (view.getItems().isEmpty()) {
+        List<TheoDoiBaoBiFull> dataRows = view.getDataRows();
+        if (dataRows.isEmpty()) {
             showInfoSafe("Thông báo", "Không có dữ liệu để xuất.");
             return;
         }
@@ -561,7 +524,7 @@ public class TheoDoiBaoBiFullController {
             ));
             writer.newLine();
 
-            for (TheoDoiBaoBiFull r : view.getItems()) {
+            for (TheoDoiBaoBiFull r : dataRows) {
                 writer.write(String.join(",",
                         csv(r.getTenHang()), csv(r.getHieuBaoBi()), csv(r.getKhachHang()),
                         csv(r.getHopDong()), csv(r.getQuiCach()), csv(r.getSize()),

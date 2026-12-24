@@ -1,6 +1,7 @@
 package com.stapimex.baobi.view;
 
 import com.stapimex.baobi.model.UserSession;
+import com.stapimex.baobi.update.AppVersion;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
@@ -19,6 +20,7 @@ public class MainShellView extends BorderPane {
         QUY_DOI_PE("Quy đổi Bọc PE", "Quy đổi PE"),
         THEO_DOI_FULL("Bảng Theo dõi 34 Cột", "Theo dõi Full"),
         DOI_CHIEU("Đối chiếu & Khóa ca BB", "Đối chiếu"),
+        NGUOI_DUNG("Quản lý Người dùng", "Người dùng"),
         AUDIT_LOGS("Nhật ký Hệ thống", "Audit Logs");
 
         private final String title;
@@ -45,6 +47,8 @@ public class MainShellView extends BorderPane {
     private final Label lblBrandTitle = new Label("STAPIMEX ERP");
     private final Label lblBrandSub = new Label("Phân hệ Bao bì Tân Long");
     private final Button btnToggleSidebar = new Button("☰");
+    private final Button btnCheckUpdate = new Button("🔄  Cập nhật (v" + AppVersion.getCurrentVersion() + ")");
+    private final Button btnUpdateConfig = new Button("⚙");
     private final Button btnLogout = new Button("Đăng Xuất / Thoát");
 
     private final Label lblBadge = new Label("BBTL");
@@ -87,6 +91,13 @@ public class MainShellView extends BorderPane {
                 ? UserSession.getHoTen()
                 : displayName;
         lblWelcome.setText("Xin chào, " + shortGreeting);
+
+        Button userMgmtBtn = navButtons.get(Route.NGUOI_DUNG);
+        if (userMgmtBtn != null) {
+            boolean canManageUsers = UserSession.canManageUsers();
+            userMgmtBtn.setVisible(canManageUsers);
+            userMgmtBtn.setManaged(canManageUsers);
+        }
     }
 
     private VBox buildSidebar() {
@@ -138,6 +149,7 @@ public class MainShellView extends BorderPane {
         addNavItem(Route.QUY_DOI_PE, "🔄", "Quy đổi Bọc PE");
 
         addSectionLabel("HỆ THỐNG");
+        addNavItem(Route.NGUOI_DUNG, "👤", "Quản lý Người dùng");
         addNavItem(Route.AUDIT_LOGS, "🕒", "Nhật ký Audit Logs");
 
         ScrollPane navScroll = new ScrollPane(sidebarNavBox);
@@ -148,12 +160,28 @@ public class MainShellView extends BorderPane {
         navScroll.setMaxWidth(Double.MAX_VALUE);
         VBox.setVgrow(navScroll, Priority.ALWAYS);
 
-        // Footer logout
+        // Footer update + logout
+        btnCheckUpdate.setMaxWidth(Double.MAX_VALUE);
+        btnCheckUpdate.setStyle("-fx-background-color: #132238; -fx-text-fill: #7dd3fc; "
+                + "-fx-border-color: #1e3a5f; -fx-border-radius: 6; -fx-background-radius: 6; "
+                + "-fx-padding: 8 10; -fx-cursor: hand; -fx-alignment: CENTER_LEFT; -fx-font-size: 12px;");
+        HBox.setHgrow(btnCheckUpdate, Priority.ALWAYS);
+
+        btnUpdateConfig.setMinSize(34, 34);
+        btnUpdateConfig.setPrefSize(34, 34);
+        btnUpdateConfig.setTooltip(new Tooltip("Cấu hình nguồn cập nhật (LAN/SMB)"));
+        btnUpdateConfig.setStyle("-fx-background-color: #132238; -fx-text-fill: #cbd5e1; "
+                + "-fx-border-color: #1e3a5f; -fx-border-radius: 6; -fx-background-radius: 6; "
+                + "-fx-cursor: hand; -fx-padding: 0;");
+
+        HBox updateRow = new HBox(6, btnCheckUpdate, btnUpdateConfig);
+        updateRow.setAlignment(Pos.CENTER_LEFT);
+
         btnLogout.setMaxWidth(Double.MAX_VALUE);
         btnLogout.setStyle("-fx-background-color: #111c2e; -fx-text-fill: #cbd5e1; "
                 + "-fx-border-color: #1e293b; -fx-border-radius: 6; -fx-background-radius: 6; "
                 + "-fx-padding: 10 12; -fx-cursor: hand; -fx-alignment: CENTER_LEFT;");
-        VBox footer = new VBox(btnLogout);
+        VBox footer = new VBox(8, updateRow, btnLogout);
         footer.setPadding(new Insets(10));
         footer.setStyle("-fx-border-color: #1e293b transparent transparent transparent;");
 
@@ -338,6 +366,11 @@ public class MainShellView extends BorderPane {
             }
         });
 
+        btnCheckUpdate.setText(sidebarCollapsed ? "🔄" : "🔄  Cập nhật (v" + AppVersion.getCurrentVersion() + ")");
+        btnCheckUpdate.setAlignment(sidebarCollapsed ? Pos.CENTER : Pos.CENTER_LEFT);
+        btnUpdateConfig.setVisible(!sidebarCollapsed);
+        btnUpdateConfig.setManaged(!sidebarCollapsed);
+
         btnLogout.setText(sidebarCollapsed ? "⏻" : "Đăng Xuất / Thoát");
         btnLogout.setAlignment(sidebarCollapsed ? Pos.CENTER : Pos.CENTER_LEFT);
 
@@ -356,6 +389,8 @@ public class MainShellView extends BorderPane {
 
     public void setClockText(String text) { lblClock.setText(text); }
     public Button getBtnToggleSidebar() { return btnToggleSidebar; }
+    public Button getBtnCheckUpdate() { return btnCheckUpdate; }
+    public Button getBtnUpdateConfig() { return btnUpdateConfig; }
     public Button getBtnLogout() { return btnLogout; }
     public Map<Route, Button> getNavButtons() { return navButtons; }
     public Map<Route, Button> getQuickOpenButtons() { return quickOpenButtons; }

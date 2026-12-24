@@ -24,12 +24,35 @@ import java.util.regex.Pattern;
 
 public class TheoDoiBaoBiFullDao extends AbstractDao {
 
+    public static final String FILTER_CHUA_HOAN_THANH = "Đang xử lý & Tạm ngưng";
     public static final String DEFAULT_VIEW_NAME = "view_bang_theo_doi_bao_bi_full";
 
     private static final DateTimeFormatter VN_DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final Pattern DECIMAL_COMMA_PATTERN = Pattern.compile("^-?\\d+,\\d{1,4}$");
 
+    private static final List<String> VIEW_KNOWN_COLUMNS = List.of(
+            "id_don_hang", "id_vat_tu",
+            "pb_version", "pb_updated_by", "cl_version", "cl_updated_by",
+            "1_ten_hang", "2_hieu_bao_bi", "3_khach_hang", "4_hop_dong", "5_qui_cach", "6_size",
+            "7_apsx", "8_tlsx",
+            "9_dot_1_ngay", "9_dot_1_so_luong", "9_dot_2_ngay", "9_dot_2_so_luong",
+            "9_dot_3_ngay", "9_dot_3_so_luong",
+            "10_ton_ra_kiem", "11_nhap", "12_xuat", "13_sl_chuyen_an_phu",
+            "14_sl_thung_can_bao_goi_them", "15_sl_thung_can_nhan_them",
+            "16_chung_nhan", "17_thoi_gian_hoan_thanh",
+            "18_ma_vat_tu", "19_ten_vat_tu", "20_dvt",
+            "21_so_luong_theo_dinh_muc", "22_so_luong_lanh_theo_hd",
+            "23_ton_ngam", "24_sl_phan_bo_moi", "25_sl_phan_bo",
+            "26_lxh", "27_tbb", "28_kh_phan_bo", "29_tong_sl_goi_y_lanh_bb",
+            "30_so_luong_can_lay", "31_loai_phieu", "32_chua_thay_bao_bi",
+            "33_ghi_chu", "34_trang_thai", "35_ton_kho_vat_tu", "36_ton_kho_tong"
+    );
+
+    private static final String DEFAULT_VIEW_SELECT_COLUMNS = String.join(", ",
+            VIEW_KNOWN_COLUMNS.stream().map(c -> "`" + c + "`").toList());
+
     private static final Map<String, SchemaCapabilities> CAPABILITY_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, String> VIEW_SELECT_CACHE = new ConcurrentHashMap<>();
 
     private final String viewName;
     private final boolean useDirectQueryPreferred;
@@ -98,7 +121,8 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
                 }
             }
         }
-        String sql = "SELECT * FROM `" + viewName + "` WHERE `id_don_hang` = ? AND `id_vat_tu` = ? LIMIT 1";
+        String sql = "SELECT " + resolveViewSelectColumns(conn) + " FROM `" + viewName
+                + "` WHERE `id_don_hang` = ? AND `id_vat_tu` = ? LIMIT 1";
         List<TheoDoiBaoBiFull> rows = executeMappedQuery(conn, sql, idDonHang, idVatTu);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
@@ -129,7 +153,9 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
 
             // Fallback cuối cùng nếu không xác định được khóa số: truy vấn theo hợp đồng + mã vật tư trên view
             if (notBlank(row.getHopDong()) && notBlank(row.getMaVatTu())) {
-                StringBuilder sql = new StringBuilder("SELECT * FROM `").append(viewName)
+                StringBuilder sql = new StringBuilder("SELECT ")
+                        .append(resolveViewSelectColumns(conn))
+                        .append(" FROM `").append(viewName)
                         .append("` WHERE `4_hop_dong` = ? AND `18_ma_vat_tu` = ?");
                 List<Object> params = new ArrayList<>();
                 params.add(row.getHopDong());
@@ -266,8 +292,12 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
         }
 
         if (trangThai != null && !trangThai.isBlank() && !"Tất cả".equalsIgnoreCase(trangThai)) {
-            where.append(" AND o.trang_thai = ?");
-            params.add(trangThai.trim());
+            if (isNonCompletedFilter(trangThai)) {
+                where.append(" AND COALESCE(o.trang_thai, '') <> 'da_hoan_thanh'");
+            } else {
+                where.append(" AND o.trang_thai = ?");
+                params.add(trangThai.trim());
+            }
         }
 
         boolean hasFilter = (keyword != null && !keyword.isBlank())
@@ -282,11 +312,20 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
         String clExtraAgg = (caps.clHasVersion() ? ", MAX(version) AS cl_version" : "")
                 + (caps.clHasUpdatedBy() ? ", MAX(updated_by) AS cl_updated_by" : "");
 
+        String priorityOrderO = " ORDER BY CASE WHEN o.trang_thai = 'da_hoan_thanh' THEN 1 ELSE 0 END ASC,"
+                + " CASE WHEN o.trang_thai = 'dang_xu_ly' THEN 0 WHEN o.trang_thai = 'tam_ngung' THEN 1 ELSE 2 END ASC,"
+                + " o.hop_dong DESC, o.khach_hang ASC, o.ten_hang ASC, o.hieu_bao_bi ASC, o.qui_cach ASC, o.size ASC,"
+                + " COALESCE(m.ma_vat_tu, '') ASC";
+        String priorityOrderB = " ORDER BY CASE WHEN b.trang_thai = 'da_hoan_thanh' THEN 1 ELSE 0 END ASC,"
+                + " CASE WHEN b.trang_thai = 'dang_xu_ly' THEN 0 WHEN b.trang_thai = 'tam_ngung' THEN 1 ELSE 2 END ASC,"
+                + " b.hop_dong DESC, b.khach_hang ASC, b.ten_hang ASC, b.hieu_bao_bi ASC, b.qui_cach ASC, b.size ASC,"
+                + " COALESCE(b.ma_vat_tu, '') ASC";
+
         String sql;
         if (scopedAgg) {
             String innerOrderAndLimit = "";
             if (limit > 0) {
-                innerOrderAndLimit = " ORDER BY o.hop_dong DESC, o.ten_hang ASC, m.ma_vat_tu ASC LIMIT ?";
+                innerOrderAndLimit = priorityOrderO + " LIMIT ?";
                 params.add(limit);
             }
             String aggFilter = " WHERE id_don_hang IN (SELECT id_don_hang FROM base_rows)";
@@ -296,32 +335,32 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
                     + "        o.qui_cach, o.size, o.apsx, o.tlsx, o.chung_nhan,"
                     + "        o.thoi_gian_hoan_thanh, o.trang_thai,"
                     + "        m.ma_vat_tu, m.ten_vat_tu, m.dvt"
-                    + " FROM ("
+                    + " FROM don_hang_hop_dong o"
+                    + " LEFT JOIN ("
                     + "     SELECT id_don_hang, id_vat_tu FROM phan_bo_vat_tu_chi_tiet"
                     + "     UNION"
                     + "     SELECT id_don_hang, id_vat_tu FROM nhat_ky_chuyen_kho_bao_bi"
-                    + " ) dh_vt"
-                    + " JOIN don_hang_hop_dong o ON o.id_don_hang = dh_vt.id_don_hang"
-                    + " JOIN danh_muc_vat_tu m ON m.id_vat_tu = dh_vt.id_vat_tu"
+                    + " ) dh_vt ON dh_vt.id_don_hang = o.id_don_hang"
+                    + " LEFT JOIN danh_muc_vat_tu m ON m.id_vat_tu = dh_vt.id_vat_tu"
                     + where
                     + innerOrderAndLimit
                     + ") "
                     + buildSelectColumns("b", "b", pbExtraCols, clExtraSelect)
                     + "FROM base_rows b "
                     + buildDirectDetailJoins("b", "b", aggFilter, clExtraAgg)
-                    + "ORDER BY b.hop_dong DESC, b.ten_hang ASC, b.ma_vat_tu ASC";
+                    + priorityOrderB;
         } else {
-            // Tải toàn bộ không lọc: bỏ CTE & bỏ sort 2 lần để quét 1 lượt nhanh nhất
+            // Tải toàn bộ không lọc: gồm cả hợp đồng chưa gắn vật tư, ưu tiên HĐ chưa hoàn thành lên đầu
             sql = buildSelectColumns("o", "m", pbExtraCols, clExtraSelect)
-                    + "FROM ("
+                    + "FROM don_hang_hop_dong o "
+                    + "LEFT JOIN ("
                     + "  SELECT id_don_hang, id_vat_tu FROM phan_bo_vat_tu_chi_tiet"
                     + "  UNION"
                     + "  SELECT id_don_hang, id_vat_tu FROM nhat_ky_chuyen_kho_bao_bi"
-                    + ") dh_vt "
-                    + "JOIN don_hang_hop_dong o ON o.id_don_hang = dh_vt.id_don_hang "
-                    + "JOIN danh_muc_vat_tu m ON m.id_vat_tu = dh_vt.id_vat_tu "
+                    + ") dh_vt ON dh_vt.id_don_hang = o.id_don_hang "
+                    + "LEFT JOIN danh_muc_vat_tu m ON m.id_vat_tu = dh_vt.id_vat_tu "
                     + buildDirectDetailJoins("o", "m", "", clExtraAgg)
-                    + "ORDER BY o.hop_dong DESC, o.ten_hang ASC, m.ma_vat_tu ASC";
+                    + priorityOrderO;
         }
 
         return executeMappedQuery(conn, sql, params.toArray());
@@ -329,7 +368,7 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
 
     private String buildSelectColumns(String o, String m, String pbExtraCols, String clExtraSelect) {
         return "SELECT "
-                + o + ".id_don_hang, " + m + ".id_vat_tu, "
+                + o + ".id_don_hang, COALESCE(" + m + ".id_vat_tu, 0) AS id_vat_tu, "
                 + pbExtraCols
                 + clExtraSelect
                 + o + ".ten_hang AS `1_ten_hang`,"
@@ -346,33 +385,33 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
                 + "bb.sl_dot_2 AS `9_dot_2_so_luong`,"
                 + "COALESCE(bb.ngay_dot_3, '') AS `9_dot_3_ngay`,"
                 + "bb.sl_dot_3 AS `9_dot_3_so_luong`,"
-                + "COALESCE(pb.ton_ra_kiem, 0) AS `10_ton_ra_kiem`,"
-                + "COALESCE(tn.da_thuc_nhan, 0) AS `11_nhap`,"
-                + "COALESCE(v.tong_xuat, 0) AS `12_xuat`,"
-                + "COALESCE(cap.sl_chuyen_an_phu, 0) AS `13_sl_chuyen_an_phu`,"
-                + "CAST(0.00 AS DECIMAL(15,2)) AS `14_sl_thung_can_bao_goi_them`,"
-                + "CAST(0.00 AS DECIMAL(15,2)) AS `15_sl_thung_can_nhan_them`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE COALESCE(pb.ton_ra_kiem, 0) END AS `10_ton_ra_kiem`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE COALESCE(tn.da_thuc_nhan, 0) END AS `11_nhap`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE COALESCE(v.tong_xuat, 0) END AS `12_xuat`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE COALESCE(cap.sl_chuyen_an_phu, 0) END AS `13_sl_chuyen_an_phu`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE CAST(0.00 AS DECIMAL(15,2)) END AS `14_sl_thung_can_bao_goi_them`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE CAST(0.00 AS DECIMAL(15,2)) END AS `15_sl_thung_can_nhan_them`,"
                 + o + ".chung_nhan AS `16_chung_nhan`,"
                 + o + ".thoi_gian_hoan_thanh AS `17_thoi_gian_hoan_thanh`,"
                 + m + ".ma_vat_tu AS `18_ma_vat_tu`,"
                 + m + ".ten_vat_tu AS `19_ten_vat_tu`,"
                 + m + ".dvt AS `20_dvt`,"
-                + "COALESCE(pb.so_luong_theo_dinh_muc, 1.0000) AS `21_so_luong_theo_dinh_muc`,"
-                + "COALESCE(pb.so_luong_lanh_theo_hd, 0) AS `22_so_luong_lanh_theo_hd`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE COALESCE(pb.so_luong_theo_dinh_muc, 1.0000) END AS `21_so_luong_theo_dinh_muc`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE COALESCE(pb.so_luong_lanh_theo_hd, 0) END AS `22_so_luong_lanh_theo_hd`,"
                 + "COALESCE(td.ton_ngam, 0) AS `23_ton_ngam`,"
                 + "COALESCE(td.sl_phan_bo_moi, 0) AS `24_sl_phan_bo_moi`,"
                 + "COALESCE(td.sl_phan_bo, 0) AS `25_sl_phan_bo`,"
                 + "td.lxh AS `26_lxh`,"
                 + "td.tbb AS `27_tbb`,"
                 + "td.kh_phan_bo AS `28_kh_phan_bo`,"
-                + "CAST(0.00 AS DECIMAL(15,2)) AS `29_tong_sl_goi_y_lanh_bb`,"
-                + "COALESCE(cl.so_luong_can_lay, 0) AS `30_so_luong_can_lay`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE CAST(0.00 AS DECIMAL(15,2)) END AS `29_tong_sl_goi_y_lanh_bb`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE COALESCE(cl.so_luong_can_lay, 0) END AS `30_so_luong_can_lay`,"
                 + "COALESCE(cl.so_phieu, '') AS `31_loai_phieu`,"
                 + "td.chua_thay_bao_bi AS `32_chua_thay_bao_bi`,"
                 + "COALESCE(NULLIF(TRIM(pb.ghi_chu), ''), '') AS `33_ghi_chu`,"
                 + o + ".trang_thai AS `34_trang_thai`,"
-                + "COALESCE(tk.so_luong_ton, 0) AS `35_ton_kho_vat_tu`,"
-                + "COALESCE(tk.so_luong_ton_kho_tong, 0) AS `36_ton_kho_tong` ";
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE COALESCE(tk.so_luong_ton, 0) END AS `35_ton_kho_vat_tu`,"
+                + "CASE WHEN " + m + ".id_vat_tu IS NULL THEN NULL ELSE COALESCE(tk.so_luong_ton_kho_tong, 0) END AS `36_ton_kho_tong` ";
     }
 
     private String buildDirectDetailJoins(String o, String m, String aggFilter, String clExtraAgg) {
@@ -544,7 +583,9 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
             String trangThai,
             int limit
     ) throws SQLException {
-        StringBuilder sql = new StringBuilder("SELECT * FROM `").append(viewName).append("` WHERE 1=1");
+        StringBuilder sql = new StringBuilder("SELECT ")
+                .append(resolveViewSelectColumns(conn))
+                .append(" FROM `").append(viewName).append("` WHERE 1=1");
         List<Object> params = new ArrayList<>();
 
         if (keyword != null && !keyword.isBlank()) {
@@ -575,11 +616,17 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
         }
 
         if (trangThai != null && !trangThai.isBlank() && !"Tất cả".equalsIgnoreCase(trangThai)) {
-            sql.append(" AND `34_trang_thai` = ?");
-            params.add(trangThai.trim());
+            if (isNonCompletedFilter(trangThai)) {
+                sql.append(" AND COALESCE(`34_trang_thai`, '') <> 'da_hoan_thanh'");
+            } else {
+                sql.append(" AND `34_trang_thai` = ?");
+                params.add(trangThai.trim());
+            }
         }
 
-        sql.append(" ORDER BY `4_hop_dong` DESC, `1_ten_hang` ASC, `18_ma_vat_tu` ASC");
+        sql.append(" ORDER BY CASE WHEN `34_trang_thai` = 'da_hoan_thanh' THEN 1 ELSE 0 END ASC,"
+                + " CASE WHEN `34_trang_thai` = 'dang_xu_ly' THEN 0 WHEN `34_trang_thai` = 'tam_ngung' THEN 1 ELSE 2 END ASC,"
+                + " `4_hop_dong` DESC, `3_khach_hang` ASC, `1_ten_hang` ASC, `2_hieu_bao_bi` ASC, `5_qui_cach` ASC, `6_size` ASC, COALESCE(`18_ma_vat_tu`, '') ASC");
         if (limit > 0) {
             sql.append(" LIMIT ?");
             params.add(limit);
@@ -651,6 +698,49 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
             }
         }
         return null;
+    }
+
+    private String resolveViewSelectColumns(Connection conn) {
+        String key;
+        try {
+            key = conn.getMetaData().getURL() + "|" + conn.getCatalog() + "|" + viewName;
+        } catch (SQLException e) {
+            key = "default|" + viewName;
+        }
+        return VIEW_SELECT_CACHE.computeIfAbsent(key, k -> probeViewSelectColumns(conn));
+    }
+
+    private String probeViewSelectColumns(Connection conn) {
+        String sql = """
+                SELECT COLUMN_NAME
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = ?
+                """;
+        java.util.Set<String> existing = new java.util.HashSet<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, viewName);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String col = rs.getString(1);
+                    if (col != null) {
+                        existing.add(col.toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            return DEFAULT_VIEW_SELECT_COLUMNS;
+        }
+        if (existing.isEmpty()) {
+            return DEFAULT_VIEW_SELECT_COLUMNS;
+        }
+        List<String> selected = new ArrayList<>();
+        for (String col : VIEW_KNOWN_COLUMNS) {
+            if (existing.contains(col.toLowerCase(Locale.ROOT))) {
+                selected.add("`" + col + "`");
+            }
+        }
+        return selected.isEmpty() ? DEFAULT_VIEW_SELECT_COLUMNS : String.join(", ", selected);
     }
 
     private SchemaCapabilities resolveCapabilities(Connection conn) {
@@ -886,6 +976,12 @@ public class TheoDoiBaoBiFullDao extends AbstractDao {
 
     private String emptyToNull(String s) {
         return (s == null || s.isBlank()) ? null : s.trim();
+    }
+
+    private static boolean isNonCompletedFilter(String trangThai) {
+        if (trangThai == null) return false;
+        String t = trangThai.trim();
+        return FILTER_CHUA_HOAN_THANH.equalsIgnoreCase(t) || "Chưa hoàn thành".equalsIgnoreCase(t);
     }
 
     private boolean notBlank(String s) {

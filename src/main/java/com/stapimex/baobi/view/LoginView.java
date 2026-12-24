@@ -1,5 +1,6 @@
 package com.stapimex.baobi.view;
 
+import com.stapimex.baobi.update.AppVersion;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
@@ -23,15 +24,17 @@ public class LoginView extends BorderPane {
 
     private final Button btnLogin = new Button("ĐĂNG NHẬP");
     private final Button btnExit = new Button("THOÁT");
+    private final Hyperlink lnkCheckUpdate = new Hyperlink("🔄 Cập nhật");
     private final Hyperlink lnkServerConfig = new Hyperlink("⚙ Cấu hình máy chủ");
 
     private final Label lblError = new Label();
-    private final Label lblVersion = new Label("Phiên bản: 2.11");
+    private final Label lblVersion = new Label("Phiên bản: " + AppVersion.getCurrentVersion());
     private final ImageView imgLogo = new ImageView();
 
     private boolean passwordShown = false;
     private Consumer<LoginCredentials> onLoginSubmit;
     private Runnable onServerConfig;
+    private Runnable onCheckUpdate;
     private Runnable onExit;
 
     public record LoginCredentials(String username, String password) {
@@ -186,6 +189,13 @@ public class LoginView extends BorderPane {
                 onExit.run();
             }
         });
+        lnkCheckUpdate.setStyle("-fx-text-fill: #0f766e; -fx-font-size: 12px; -fx-font-weight: bold; -fx-underline: false;");
+        lnkCheckUpdate.setOnAction(e -> {
+            if (onCheckUpdate != null) {
+                onCheckUpdate.run();
+            }
+        });
+
         lnkServerConfig.setStyle("-fx-text-fill: #0284c7; -fx-font-size: 12px; -fx-font-weight: bold; -fx-underline: false;");
         lnkServerConfig.setOnAction(e -> {
             if (onServerConfig != null) {
@@ -200,7 +210,7 @@ public class LoginView extends BorderPane {
         lblVersion.setStyle("-fx-text-fill: #64748b; -fx-font-size: 12px;");
         Region footerSpacer = new Region();
         HBox.setHgrow(footerSpacer, Priority.ALWAYS);
-        HBox footer = new HBox(lblVersion, footerSpacer, lnkServerConfig);
+        HBox footer = new HBox(8, lblVersion, footerSpacer, lnkCheckUpdate, lnkServerConfig);
         footer.setAlignment(Pos.CENTER_LEFT);
         footer.setPadding(new Insets(12, 0, 0, 0));
 
@@ -269,6 +279,10 @@ public class LoginView extends BorderPane {
 
     public void setOnServerConfig(Runnable onServerConfig) {
         this.onServerConfig = onServerConfig;
+    }
+
+    public void setOnCheckUpdate(Runnable onCheckUpdate) {
+        this.onCheckUpdate = onCheckUpdate;
     }
 
     public void setOnExit(Runnable onExit) {

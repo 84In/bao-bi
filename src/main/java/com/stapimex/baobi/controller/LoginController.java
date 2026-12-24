@@ -1,10 +1,12 @@
 package com.stapimex.baobi.controller;
 
+import com.stapimex.baobi.App;
 import com.stapimex.baobi.config.DatabaseConnection;
 import com.stapimex.baobi.config.DbConfigStore;
 import com.stapimex.baobi.dao.NguoiDungDao;
 import com.stapimex.baobi.model.NguoiDung;
 import com.stapimex.baobi.model.UserSession;
+import com.stapimex.baobi.update.UpdateDialog;
 import com.stapimex.baobi.view.LoginView;
 import com.stapimex.baobi.view.ui.Notification;
 import javafx.application.Platform;
@@ -48,7 +50,13 @@ public class LoginController {
         view.setUsername(prefs.get(PREF_KEY_USER, "bao_bi"));
         view.setOnLoginSubmit(this::handleLogin);
         view.setOnServerConfig(this::openServerConfigDialog);
+        view.setOnCheckUpdate(this::openUpdateDialog);
         view.setOnExit(Platform::exit);
+    }
+
+    private void openUpdateDialog() {
+        javafx.stage.Window owner = view.getScene() != null ? view.getScene().getWindow() : null;
+        UpdateDialog.openConfigDialog(owner, App::shutdownResources);
     }
 
     private void handleLogin(LoginView.LoginCredentials creds) {
@@ -87,10 +95,15 @@ public class LoginController {
                 }
 
                 NguoiDung user = found.get();
+                if (user.isDaXoa()) {
+                    nguoiDungDao.logAuditLogin(user.getTenDangNhap(), user.getMaNhanVien(),
+                            "BLOCKED", "Tài khoản đã bị xóa mềm");
+                    return AuthResult.fail("Tài khoản này đã bị xóa khỏi hệ thống.");
+                }
                 if (!user.isHoatDong()) {
                     nguoiDungDao.logAuditLogin(user.getTenDangNhap(), user.getMaNhanVien(),
-                            "BLOCKED", "Tài khoản đang bị tạm khóa");
-                    return AuthResult.fail("Tài khoản đang bị tạm khóa.");
+                            "BLOCKED", "Tài khoản đang bị tắt khả năng đăng nhập");
+                    return AuthResult.fail("Tài khoản đã bị tắt khả năng đăng nhập (tạm khóa).");
                 }
 
                 String inputHash = NguoiDungDao.sha256(password);
@@ -207,6 +220,7 @@ public class LoginController {
                 try {
                     DbConfigStore.save(host, port, db, dbUser, dbPass);
                     DatabaseConnection.applyServerConfig(host, port, db, dbUser, dbPass);
+                    NguoiDungDao.resetSchemaCache();
                     view.setError(null);
 
                     dialog.setResult(ButtonType.OK);
